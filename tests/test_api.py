@@ -242,6 +242,19 @@ class AppTests(unittest.TestCase):
         self.assertTrue(os.path.exists(fresh))
         shutil.rmtree(fresh, ignore_errors=True)
 
+    def test_previews(self):
+        post("/convert/image", "thumbme.png", png_bytes(800, 600), target_format="PNG")
+        r = requests.get(BASE + "/api/preview/thumbme.png?size=200")
+        self.assertEqual(r.headers["content-type"], "image/png")
+        self.assertEqual(max(Image.open(io.BytesIO(r.content)).size), 200)
+        pdf = post("/convert/image-to-pdf", "page.png", png_bytes()).content
+        r = requests.post(BASE + "/api/preview", files={"file": ("page.pdf", pdf)}, headers=H)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(requests.get(BASE + "/api/preview/..%5C..%5Cwin.ini").status_code, 404)
+
+    def test_status_has_accent_key(self):
+        self.assertIn("accent", requests.get(BASE + "/api/status").json())
+
     def test_capabilities(self):
         caps = requests.get(BASE + "/api/capabilities").json()
         self.assertEqual(set(caps), {"word", "libreoffice", "ffmpeg"})

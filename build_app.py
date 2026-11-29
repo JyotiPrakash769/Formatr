@@ -59,6 +59,9 @@ def build():
         "--collect-all=py7zr",
         "--hidden-import=pymupdf",
         "--collect-data=anthropic",
+        # Windows notifications (WinRT projections are loaded dynamically)
+        "--collect-all=windows_toasts",
+        "--collect-all=winrt",
         # Not used by the app; keep them out even if installed in the environment
         "--exclude-module=PySide6",
         "--exclude-module=shiboken6",

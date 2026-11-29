@@ -51,7 +51,7 @@ Source: "..\dist\FORMATR\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "JyotiPrakash769.FORMATR"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
@@ -59,6 +59,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Root: HKCU; Subkey: "Software\Classes\*\shell\FORMATR"; ValueType: string; ValueName: ""; ValueData: "Convert with FORMATR"; Flags: uninsdeletekey; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\*\shell\FORMATR"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\*\shell\FORMATR\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: contextmenu
+
+; Notification identity (name and icon shown on Windows toasts)
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\JyotiPrakash769.FORMATR"; ValueType: string; ValueName: "DisplayName"; ValueData: "FORMATR"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\JyotiPrakash769.FORMATR"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\_internal\frontend\logo.png"
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

@@ -28,21 +28,21 @@ const opts = (...vals) => vals.map(v => [v, v.toUpperCase()]);
 const TOOLS = [
     // Images
     {
-        id: 'img-convert', cat: 'images', icon: 'image', title: 'Convert image',
+        id: 'img-convert', compare: true, cat: 'images', icon: 'image', title: 'Convert image',
         desc: 'Change the format of a photo or graphic, including HEIC and SVG.',
         accept: 'image/*,.heic,.heif,.svg,.tif,.tiff,.bmp,.ico', endpoint: '/api/convert/image',
         fields: [sel('target_format', 'Convert to', opts('PNG', 'JPG', 'WEBP', 'BMP', 'TIFF', 'GIF', 'ICO'))],
         smart: { convert_image: {} },
     },
     {
-        id: 'img-compress', cat: 'images', icon: 'image', title: 'Compress to a size',
+        id: 'img-compress', compare: true, cat: 'images', icon: 'image', title: 'Compress to a size',
         desc: 'Shrink a picture until it fits under a file size. Saves as JPG.',
         accept: 'image/*,.heic,.heif,.svg', endpoint: '/api/compress/image',
         fields: [{ type: 'number', name: 'size_kb', label: 'Maximum size', value: 500, min: 1, unit: 'KB' }],
         smart: { compress_image: {} },
     },
     {
-        id: 'img-resize', cat: 'images', icon: 'image', title: 'Resize',
+        id: 'img-resize', compare: true, cat: 'images', icon: 'image', title: 'Resize',
         desc: 'Scale an image down while keeping its proportions.',
         accept: 'image/*', endpoint: '/api/resize/image', needsDims: true,
         fields: [{
@@ -66,7 +66,7 @@ const TOOLS = [
 
     // Documents
     {
-        id: 'pdf-compress', cat: 'documents', icon: 'doc', title: 'Compress PDF',
+        id: 'pdf-compress', compare: true, cat: 'documents', icon: 'doc', title: 'Compress PDF',
         desc: 'Make a PDF smaller by recompressing the images inside it.',
         accept: '.pdf', endpoint: '/api/compress/pdf',
         fields: [seg('level', 'Optimise for', [['high', 'Smallest file'], ['medium', 'Balanced'], ['low', 'Best quality']], 'medium')],
@@ -239,16 +239,6 @@ function el(tag, attrs = {}, ...children) {
     return node;
 }
 
-function icon(name, cls = 'ic') {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('class', cls);
-    const use = document.createElementNS(ns, 'use');
-    use.setAttribute('href', `#i-${name}`);
-    svg.append(use);
-    return svg;
-}
-
 function formatBytes(bytes) {
     if (!bytes) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB'];
@@ -328,7 +318,7 @@ function renderRecent() {
     const list = getRecent();
     box.replaceChildren();
     if (!list.length) {
-        box.append(el('div', { class: 'empty' }, 'Files you convert will show up here.'));
+        box.append(emptyState('recent', 'No conversions yet', 'Files you convert will show up here.'));
         return;
     }
     for (const r of list) {
@@ -401,7 +391,7 @@ function buildPicker(tool, card) {
     const main = el('div', { class: 'picker-main' }, 'Choose files');
     const sub = el('div', { class: 'picker-sub' }, 'or drop them here');
     const clear = el('button', { type: 'button', class: 'btn btn-subtle btn-icon', title: 'Remove files', 'aria-label': 'Remove files', hidden: true }, icon('close'));
-    const glyph = icon('upload');
+    let glyph = icon('upload');
     const picker = el('div', { class: 'picker', tabindex: 0, role: 'button', 'aria-label': `Choose files for ${tool.title}` },
         input, glyph, thumb, el('div', { class: 'picker-text' }, main, sub), clear);
 
@@ -413,6 +403,7 @@ function buildPicker(tool, card) {
     picker.addEventListener('dragleave', () => picker.classList.remove('drag'));
     picker.addEventListener('drop', e => {
         e.preventDefault();
+        e.formatrHandled = true;
         picker.classList.remove('drag');
         if (e.dataTransfer.files.length && !card.busy) card.setFiles([...e.dataTransfer.files]);
     });
@@ -422,7 +413,8 @@ function buildPicker(tool, card) {
         const files = card.files;
         const n = files.length;
         picker.classList.toggle('has-file', n > 0);
-        glyph.querySelector('use').setAttribute('href', n ? '#i-file' : '#i-upload');
+        const want = n ? 'file' : 'upload';
+        if (glyph.dataset.icon !== want) { const g = icon(want); glyph.replaceWith(g); glyph = g; }
         main.textContent = n === 0 ? 'Choose files' : n === 1 ? files[0].name : `${n} files`;
         main.title = files.map(f => f.name).join('\n');
         sub.textContent = n === 0 ? 'or drop them here'
@@ -473,10 +465,11 @@ function buildToolCard(tool, { files = [], preset = {} } = {}) {
         run.textContent = card.files.length > 1 ? `Convert ${card.files.length} files` : 'Convert';
     };
 
-    const node = el('article', { class: 'card tool', 'data-tool': tool.id },
+    const node = el('article', { class: 'card tool', 'data-tool': tool.id, 'data-cat': tool.cat },
         el('div', { class: 'tool-head' },
             el('span', { class: 'tool-icon' }, icon(tool.icon)),
-            el('div', {}, el('div', { class: 'tool-title' }, tool.title), el('div', { class: 'tool-desc' }, tool.desc))),
+            el('div', { class: 'tool-head-text' }, el('div', { class: 'tool-title' }, tool.title), el('div', { class: 'tool-desc' }, tool.desc)),
+            pinButton(tool.id)),
         buildPicker(tool, card),
         fields,
         missing
@@ -540,7 +533,7 @@ async function convertOne(card, file, onProgress, signal) {
             a.remove();
         }
         addRecent(name, tool.title);
-        return { name, size: blob.size };
+        return { name, size: blob.size, blob };
     } finally {
         if (poller) clearInterval(poller);
     }
@@ -556,6 +549,7 @@ async function runTool(card, run, cancel, status) {
     card.busy = true;
     card.updateRunState();
     run.textContent = 'Converting…';
+    run.classList.add('busy');
     cancel.hidden = false;
 
     const bar = el('div', { class: 'progress determinate', role: 'progressbar', 'aria-label': 'Converting', 'aria-valuemin': 0, 'aria-valuemax': 100 });
@@ -566,7 +560,9 @@ async function runTool(card, run, cancel, status) {
         bar.classList.add('determinate');
         bar.style.setProperty('--value', `${Math.round(fraction * 100)}%`);
         bar.setAttribute('aria-valuenow', Math.round(fraction * 100));
+        deskCall('set_progress', fraction);
     };
+    deskCall('set_progress', 0);
 
     const done = [], failed = [];
     let cancelled = false;
@@ -585,10 +581,12 @@ async function runTool(card, run, cancel, status) {
     }
 
     card.busy = false;
+    run.classList.remove('busy');
     card.abort = null;
     cancel.hidden = true;
     card.updateRunState();
     renderOutcome(card, status, { done, failed, cancelled, total: files.length });
+    notifyDesktop(tool, { done, failed, cancelled, total: files.length });
 }
 
 function renderOutcome(card, status, { done, failed, cancelled, total }) {
@@ -603,7 +601,12 @@ function renderOutcome(card, status, { done, failed, cancelled, total }) {
             showResult(status, 'success', 'Done', r.data ? el('pre', { class: 'hint mono', style: 'white-space:pre-wrap;margin:4px 0 0' }, JSON.stringify(r.data, null, 2)) : null);
             return;
         }
-        showResult(status, 'success', `Saved ${r.name}`, `${sizeChange(r.file.size, r.size)} · in your output folder`, showFolder(r.name));
+        const actions = el('div', { class: 'result-actions' }, showFolder(r.name),
+            tool.compare && PREVIEWABLE.test(r.name)
+                ? el('button', { class: 'btn', onclick: () => openCompare(r.file, r) }, icon('compare'), 'Compare')
+                : null);
+        showResult(status, 'success', `Saved ${r.name}`, `${sizeChange(r.file.size, r.size)} · in your output folder`,
+            previewThumb(r.name), actions.childElementCount ? actions : null);
         toast('success', `${tool.title}: saved ${r.name}`);
         return;
     }
@@ -655,6 +658,7 @@ function buildTranslatorCard(tool) {
         if (!input.value.trim()) { toast('error', 'Paste some code first.'); return; }
         run.disabled = true;
         run.textContent = 'Translating…';
+        run.classList.add('busy');
         copy.hidden = true;
         status.replaceChildren(el('div', { class: 'progress' }));
         try {
@@ -664,19 +668,20 @@ function buildTranslatorCard(tool) {
             else showResult(status, 'error', 'Couldn’t translate', data.error);
         } catch (e) {
             showResult(status, 'error', 'Couldn’t translate', friendlyError(e.message));
-        } finally { run.disabled = false; run.textContent = 'Translate'; }
+        } finally { run.disabled = false; run.textContent = 'Translate'; run.classList.remove('busy'); }
     });
     copy.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(output.value); toast('success', 'Copied'); }
         catch { output.select(); document.execCommand('copy'); toast('success', 'Copied'); }
     });
 
-    return el('article', { class: 'card tool', 'data-tool': tool.id, style: 'grid-column: 1 / -1' },
+    return el('article', { class: 'card tool', 'data-tool': tool.id, 'data-cat': tool.cat, style: 'grid-column: 1 / -1' },
         el('div', { class: 'tool-head' },
             el('span', { class: 'tool-icon' }, icon(tool.icon)),
-            el('div', {},
+            el('div', { class: 'tool-head-text' },
                 el('div', { class: 'tool-title' }, tool.title),
-                el('div', { class: 'tool-desc' }, 'Rewrites code in another language with Claude (Anthropic). Needs your own API key and an internet connection.'))),
+                el('div', { class: 'tool-desc' }, 'Rewrites code in another language with Claude (Anthropic). Needs your own API key and an internet connection.')),
+            pinButton(tool.id)),
         keyHint,
         el('div', { style: 'display:flex;gap:8px;align-items:center' },
             el('div', { class: 'select-wrap', style: 'flex:1' }, from), el('span', { class: 'hint' }, '→'), el('div', { class: 'select-wrap', style: 'flex:1' }, to)),
@@ -735,7 +740,7 @@ async function analyzeHomeFiles(files) {
         cards.push(buildToolCard(tool, { files: sameType, preset: tool.smart[a.id] }));
     }
     grid.replaceChildren(...(cards.length ? cards
-        : [el('div', { class: 'card empty', style: 'grid-column:1/-1' }, 'FORMATR doesn’t have a tool for this kind of file yet.')]));
+        : [Object.assign(emptyState('none', 'No tools for this file type yet', 'Try a different file, or search for a tool with Ctrl+K.'), { style: 'grid-column:1/-1' })]));
 }
 
 function resetHome() {
@@ -756,6 +761,7 @@ function initHome() {
     drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
     drop.addEventListener('drop', e => {
         e.preventDefault();
+        e.formatrHandled = true;
         drop.classList.remove('drag');
         if (e.dataTransfer.files.length) analyzeHomeFiles([...e.dataTransfer.files]);
     });
@@ -775,7 +781,6 @@ async function loadStartupFile() {
 
 // Stop files dropped outside a drop target from navigating the window away
 window.addEventListener('dragover', e => e.preventDefault());
-window.addEventListener('drop', e => e.preventDefault());
 
 // ---------- Theme ----------
 const THEME_KEY = 'formatr-theme';
@@ -785,6 +790,8 @@ function applyTheme() {
     const choice = localStorage.getItem(THEME_KEY) || 'system';
     const dark = choice === 'dark' || (choice === 'system' && darkQuery.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    applyAccent();
+    deskCall('set_theme', dark);
     $$('#theme-picker button').forEach(b => {
         const on = b.dataset.value === choice;
         b.classList.toggle('on', on);
@@ -800,6 +807,7 @@ function renderSettings() {
     $('#output-dir').textContent = SETTINGS.output_dir;
     $('#output-dir-input').value = SETTINGS.output_dir;
     $('#check-updates').checked = SETTINGS.check_updates;
+    $('#use-accent').checked = useAccent();
     $('#api-key-state').textContent = SETTINGS.has_api_key ? 'A key is saved on this PC.' : 'No key saved.';
     $('#api-key-remove').hidden = !SETTINGS.has_api_key;
     $('#browse-folder').hidden = !(window.pywebview && window.pywebview.api && window.pywebview.api.choose_folder);
@@ -846,6 +854,8 @@ function initSettings() {
         if (await saveSettings({ anthropic_api_key: input.value.trim() }, 'API key saved')) input.value = '';
     });
     $('#api-key-remove').addEventListener('click', () => saveSettings({ anthropic_api_key: '' }, 'API key removed'));
+    $('#use-accent').addEventListener('change', e => { localStorage.setItem(ACCENT_KEY, e.target.checked ? 'on' : 'off'); applyAccent(); });
+    $('#show-welcome').addEventListener('click', () => maybeShowWelcome(true));
     // pywebview injects its API after the page loads
     window.addEventListener('pywebviewready', renderSettings);
 }
@@ -894,6 +904,7 @@ async function checkHealth() {
         box.querySelector('.label').textContent = 'Engine online';
         IS_DESKTOP = !!data.desktop;
         APP_VERSION = data.version || APP_VERSION;
+        if (JSON.stringify(data.accent) !== JSON.stringify(ACCENT)) { ACCENT = data.accent; applyAccent(); }
         $('#app-version').textContent = APP_VERSION;
         return true;
     } catch {
@@ -905,7 +916,10 @@ async function checkHealth() {
 
 // ---------- Init ----------
 async function init() {
+    upgradeStaticIcons();
     applyTheme();
+    initSearch();
+    initDropAnywhere();
     initHome();
     initSettings();
 
@@ -930,6 +944,7 @@ async function init() {
     try { SETTINGS = await (await api('/api/settings')).json(); } catch { /* keep defaults */ }
 
     renderCategoryPages();
+    renderPinned();
     renderSettings();
     showPage(location.hash.slice(1) || 'home');
     renderRecent();
@@ -937,6 +952,25 @@ async function init() {
     $('#check-now').addEventListener('click', () => checkForUpdates(true));
     loadStartupFile();
     checkForUpdates();
+    maybeShowWelcome();
+}
+
+// Desktop window: real Mica, title bar theme, taskbar + notifications
+window.addEventListener('pywebviewready', async () => {
+    const info = await deskCall('window_info');
+    document.documentElement.classList.toggle('native-mica', !!(info && info.mica));
+    applyTheme();
+});
+
+function notifyDesktop(tool, { done, failed, cancelled, total }) {
+    if (!desk()) return;
+    const allFailed = failed.length && !done.length;
+    if (allFailed) deskCall('set_error');
+    setTimeout(() => deskCall('set_progress', null), allFailed ? 2500 : 600);
+    if (cancelled || !done.length) return;
+    const first = done.find(r => r.name);
+    const body = total === 1 && first ? `Saved ${first.name}` : `Converted ${done.length} of ${total} files`;
+    deskCall('finished', tool.title, body, total === 1 && first ? first.name : '');
 }
 
 init();

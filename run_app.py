@@ -69,6 +69,20 @@ def system_uses_dark_theme() -> bool:
 class JsApi:
     """Functions the page can call as window.pywebview.api.<name>()."""
 
+    def __init__(self):
+        from backend import desktop
+        self._desktop = desktop
+        self._taskbar = desktop.Taskbar()
+        self.mica = False
+
+    @staticmethod
+    def _hwnd() -> int:
+        import webview
+        try:
+            return webview.windows[0].native.Handle.ToInt32()
+        except Exception:
+            return 0
+
     def choose_folder(self, start_dir: str = ""):
         import webview
         result = webview.windows[0].create_file_dialog(
@@ -76,6 +90,32 @@ class JsApi:
             directory=start_dir if start_dir and os.path.isdir(start_dir) else "",
         )
         return result[0] if result else None
+
+    def window_info(self):
+        return {"mica": self.mica}
+
+    def set_theme(self, dark: bool):
+        """Match the native title bar to the theme chosen in the app."""
+        self._desktop.set_title_bar_dark(self._hwnd(), bool(dark))
+
+    def set_progress(self, fraction=None):
+        """Taskbar progress: 0..1, or None to clear."""
+        self._taskbar.set_progress(self._hwnd(), None if fraction is None else float(fraction))
+
+    def set_error(self):
+        self._taskbar.set_error(self._hwnd())
+
+    def finished(self, title: str, body: str, filename: str = ""):
+        """A conversion finished: flash the taskbar and show a notification if FORMATR isn't in front."""
+        hwnd = self._hwnd()
+        if self._desktop.is_foreground(hwnd):
+            return False
+        from backend import api
+        folder = api.OUTPUT_DIR
+        file_path = os.path.join(folder, os.path.basename(filename)) if filename else None
+        self._desktop.flash(hwnd)
+        self._desktop.notify(title, body, folder=folder, file_path=file_path)
+        return True
 
 
 def main():
@@ -100,15 +140,26 @@ def main():
     if not wait_for_port(port):
         log_error("Server did not start within 20 seconds")
 
-    webview.create_window(
+    from backend import desktop
+    bundle = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    desktop.register_aumid(os.path.join(bundle, "frontend", "logo.png"))
+
+    js_api = JsApi()
+    window = webview.create_window(
         "FORMATR",
         f"http://127.0.0.1:{port}/",
         width=1200,
         height=820,
         min_size=(640, 480),
-        js_api=JsApi(),
+        js_api=js_api,
         background_color="#202020" if system_uses_dark_theme() else "#f3f3f3",
     )
+
+    def on_shown():
+        # Real Windows 11 Mica behind the (transparent) page
+        js_api.mica = desktop.enable_mica(window.native)
+
+    window.events.shown += on_shown
     # private_mode=False + storage_path keep the theme, recent list etc. between launches
     webview.start(
         gui="edgechromium",

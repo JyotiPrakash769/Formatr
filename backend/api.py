@@ -1,5 +1,5 @@
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 import os
 import shutil
 import uuid
@@ -20,6 +20,7 @@ import time
 from pydantic import BaseModel
 from backend import settings, jobs
 from backend.core.translator import translate_code
+from backend.core import preview
 
 
 import subprocess
@@ -425,6 +426,29 @@ def update_settings(update: SettingsUpdate):
         changes["anthropic_api_key"] = update.anthropic_api_key.strip()
     settings.save(changes)
     return _public_settings()
+
+@router.get("/preview/{name}")
+def preview_output(name: str, size: int = 720):
+    """PNG preview of a converted file in the output folder (first page / first frame)."""
+    path = os.path.join(OUTPUT_DIR, os.path.basename(name))
+    if not os.path.isfile(path) or not preview.can_preview(path):
+        return JSONResponse(status_code=404, content={"error": "No preview"})
+    try:
+        return Response(preview.render_png(path, max(64, min(size, 1600))), media_type="image/png",
+                        headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+@router.post("/preview")
+def preview_upload(file: UploadFile = File(...), size: int = Form(720)):
+    """PNG preview of an uploaded file, used for the 'before' side of a comparison."""
+    path = save_upload(file)
+    if not preview.can_preview(path):
+        return JSONResponse(status_code=415, content={"error": "No preview for this file type"})
+    try:
+        return Response(preview.render_png(path, max(64, min(size, 1600))), media_type="image/png")
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.get("/capabilities")
 def capabilities():

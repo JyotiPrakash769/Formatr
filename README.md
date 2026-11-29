@@ -2,7 +2,12 @@
 
 **Local-first universal file converter for Windows.**
 
-FORMATR converts images, documents, spreadsheets, audio, video, archives and developer files entirely on your PC. Nothing is uploaded, nothing is tracked. It has a Windows 11 Fluent design with light and dark themes.
+FORMATR converts images, documents, spreadsheets, audio, video, archives and developer files entirely on your PC. Nothing is uploaded, nothing is tracked. It looks and feels like a Windows 11 app: Mica background, your accent colour, light and dark themes, taskbar progress and notifications.
+
+<p align="center">
+  <img src="docs/screenshots/home-light.png" alt="FORMATR Home screen in light mode with pinned tools" width="49%">
+  <img src="docs/screenshots/images-dark.png" alt="FORMATR Images tools in dark mode" width="49%">
+</p>
 
 ## 📥 Download
 
@@ -23,8 +28,11 @@ Requires Windows 10 (1809) or later with the Microsoft Edge WebView2 runtime, wh
 *   **🎵 Audio / 🎬 Video**: Convert formats, extract a video's soundtrack, make GIFs, with real progress and a Cancel button.
 *   **🗜️ Archives**: Repack ZIP/TAR/TAR.GZ, 7z → ZIP.
 *   **📚 Batch conversion**: Drop many files on any tool, or on Home, and convert them in one go.
-*   **✨ Smart Home screen**: Drop files and FORMATR suggests the tools that fit them, with thumbnails and before/after sizes.
-*   **⚙️ Settings**: Theme, output folder, update check, API key.
+*   **✨ Smart Home screen**: Drop files anywhere in the window and FORMATR suggests the tools that fit them. Pin your favourite tools to Home.
+*   **🔎 Search**: Press Ctrl+K and type a tool name or file type ("gif", "heic", "compress pdf").
+*   **🖼️ See the result**: Every result shows a preview and the before/after size. Compression tools have a before/after slider with zoom, so you can judge quality.
+*   **🪟 Native Windows feel**: Real Mica backdrop and a title bar that matches the app theme (Windows 11). The app follows your Windows accent colour and uses Windows' own icons. Long jobs show progress on the taskbar button, and you get a notification when a conversion finishes in the background. High-contrast themes are supported.
+*   **⚙️ Settings**: Theme, accent colour, output folder, update check, API key, welcome tour.
 
 ### 🔒 Privacy
 Files are converted on your PC. FORMATR only goes online for two optional things:
