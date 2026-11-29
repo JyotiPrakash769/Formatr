@@ -1,4 +1,5 @@
 import os
+import shutil
 import fitz # PyMuPDF
 
 class PDFProcessor:
@@ -27,29 +28,34 @@ class PDFProcessor:
         """
         Compress PDF.
         Level: low (less compression), medium, high (max compression)
-        Uses garbage collection and deflate.
+        Recompresses embedded images as JPEG (downsampling them for medium/high),
+        then removes unused/duplicate objects and deflates streams.
+        The output is never larger than the input.
         """
-        doc = fitz.open(file_path)
-        
-        # Map levels to garbage collection options
-        # 0: no garbage collection
-        # 1: unreferenced objects
-        # 2: unreferenced objects + streams
-        # 3: unreferenced objects + streams + fonts
-        # 4: check streams for duplication
-        
-        gc_level = 4
-        deflate = True
-        
-        if level == 'low':
-            gc_level = 1
-        elif level == 'high':
-            pass
-            
+        # (dpi_target, jpeg_quality) per level; None = leave images alone
+        image_settings = {
+            'low': None,
+            'medium': (150, 75),
+            'high': (96, 50),
+        }.get(level, (150, 75))
+
         base, ext = os.path.splitext(file_path)
         output_path = f"{base}_compressed{ext}"
-        
-        doc.save(output_path, garbage=gc_level, deflate=deflate, clean=True)
+
+        with fitz.open(file_path) as doc:
+            if image_settings:
+                target, quality = image_settings
+                # 1) Downsample images above the target DPI and save them as JPEG
+                doc.rewrite_images(dpi_threshold=target + 1, dpi_target=target, quality=quality)
+                # 2) Re-encode remaining lossless images (PNG-style) as JPEG; images that
+                #    are already JPEG (including those from step 1) are left alone
+                doc.rewrite_images(quality=quality, lossy=False)
+            doc.save(output_path, garbage=4, deflate=True, deflate_images=True,
+                     deflate_fonts=True, clean=True)
+
+        # Compression can't always win (e.g. already-optimised files): keep the original then
+        if os.path.getsize(output_path) >= os.path.getsize(file_path):
+            shutil.copyfile(file_path, output_path)
         return output_path
 
     @staticmethod

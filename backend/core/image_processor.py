@@ -1,9 +1,38 @@
 import os
 import io
 from PIL import Image
+import fitz  # PyMuPDF, used to rasterize SVG
+
+try:
+    from pillow_heif import register_heif_opener
+    register_heif_opener()  # lets Image.open read HEIC/HEIF
+except ImportError:
+    pass
 
 class ImageProcessor:
     SUPPORTED_FORMATS = ['PNG', 'JPEG', 'JPG', 'WEBP']
+
+    @staticmethod
+    def open_image(file_path: str) -> Image.Image:
+        """Open any supported image (including SVG) as a fully loaded PIL image."""
+        if file_path.lower().endswith('.svg'):
+            with fitz.open(file_path) as doc:
+                pix = doc[0].get_pixmap(alpha=True)
+                return Image.open(io.BytesIO(pix.tobytes("png"))).copy()
+        with Image.open(file_path) as img:
+            img.load()
+            return img.copy()
+
+    @staticmethod
+    def to_rgb(img: Image.Image) -> Image.Image:
+        """Flatten transparency onto white so the image can be saved as JPEG."""
+        if img.mode == 'P' and 'transparency' in img.info:
+            img = img.convert('RGBA')
+        if img.mode in ('RGBA', 'LA'):
+            background = Image.new('RGB', img.size, (255, 255, 255))
+            background.paste(img, mask=img.split()[-1])
+            return background
+        return img.convert('RGB')
 
     @staticmethod
     def convert_image(file_path: str, target_format: str, output_dir: str = None) -> str:
@@ -15,40 +44,18 @@ class ImageProcessor:
 
         filename = os.path.basename(file_path)
         name, ext = os.path.splitext(filename)
-        
+
         if output_dir is None:
             output_dir = os.path.dirname(file_path)
-            
-        output_path = os.path.join(output_dir, f"{name}.{target_format.lower()}")
-        
-        # Handle SVG separately
-        if ext.lower() == '.svg':
-            drawing = svg2rlg(file_path)
-            if target_format.lower() == 'png':
-                renderPM.drawToFile(drawing, output_path, fmt="PNG")
-            elif target_format.lower() == 'jpg' or target_format.lower() == 'jpeg':
-                renderPM.drawToFile(drawing, output_path, fmt="JPG")
-            else:
-                 # Fallback for others, render to PNG then convert
-                 temp_png = output_path + ".png"
-                 renderPM.drawToFile(drawing, temp_png, fmt="PNG")
-                 with Image.open(temp_png) as img:
-                     img.save(output_path)
-                 os.remove(temp_png)
-            return output_path
 
-        # Standard Image handling (includes HEIC, TIFF)
-        with Image.open(file_path) as img:
-            if target_format.upper() in ["JPG", "JPEG"]:
-                # Handle alpha channel for JPEG
-                if img.mode in ('RGBA', 'LA'):
-                    background = Image.new('RGB', img.size, (255, 255, 255))
-                    background.paste(img, mask=img.split()[-1])
-                    img = background
-                else:
-                    img = img.convert("RGB")
-            img.save(output_path)
-            
+        output_path = os.path.join(output_dir, f"{name}.{target_format.lower()}")
+
+        # Handles SVG, HEIC, TIFF and the standard formats
+        img = ImageProcessor.open_image(file_path)
+        if target_format.upper() in ["JPG", "JPEG"]:
+            img = ImageProcessor.to_rgb(img)
+        img.save(output_path)
+
         return output_path
 
     @staticmethod
@@ -92,35 +99,40 @@ class ImageProcessor:
         """
         Compress image to target size in KB.
         """
-        # SVG/HEIC compression is complex, for now convert to JPG then compress
-        filename = os.path.basename(file_path)
-        name, ext = os.path.splitext(filename)
-        
-        if ext.lower() in ['.svg', '.heic', '.heif']:
-             # Pre-convert to JPG for compression
-             temp_jpg = os.path.join(os.path.dirname(file_path), f"{name}_temp.jpg")
-             ImageProcessor.convert_image(file_path, "JPG", os.path.dirname(file_path))
-             file_path = temp_jpg # Proceed with this new file
-        
-        img = Image.open(file_path)
-        if img.mode != 'RGB':
-            img = img.convert('RGB')
-            
+        name = os.path.splitext(os.path.basename(file_path))[0]
         output_path = os.path.join(os.path.dirname(file_path), f"compressed_{name}.jpg")
-        
-        # Binary search for quality
-        min_quality = 10
-        max_quality = 95
-        
-        while min_quality <= max_quality:
-            quality = (min_quality + max_quality) // 2
-            img.save(output_path, "JPEG", optimize=True, quality=quality)
-            
-            size_kb = os.path.getsize(output_path) / 1024
-            
-            if size_kb <= target_size_kb:
-                min_quality = quality + 1
-            else:
-                max_quality = quality - 1
-                
+        target_bytes = target_size_kb * 1024
+
+        img = ImageProcessor.to_rgb(ImageProcessor.open_image(file_path))
+
+        def encode(image, quality):
+            buf = io.BytesIO()
+            image.save(buf, "JPEG", optimize=True, quality=quality)
+            return buf.getvalue()
+
+        def best_fit(image):
+            """Highest quality (10-95) that fits the target, or None if none fits."""
+            lo, hi, best = 10, 95, None
+            while lo <= hi:
+                quality = (lo + hi) // 2
+                data = encode(image, quality)
+                if len(data) <= target_bytes:
+                    best, lo = data, quality + 1
+                else:
+                    hi = quality - 1
+            return best
+
+        result = best_fit(img)
+        # Lowering quality alone wasn't enough: shrink the dimensions until it fits.
+        while result is None and min(img.size) > 16:
+            img = img.resize(
+                (max(1, int(img.width * 0.8)), max(1, int(img.height * 0.8))),
+                Image.Resampling.LANCZOS,
+            )
+            result = best_fit(img)
+        if result is None:
+            result = encode(img, 10)  # target is unreachable; return the smallest we can make
+
+        with open(output_path, "wb") as f:
+            f.write(result)
         return output_path

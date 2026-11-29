@@ -1,10 +1,25 @@
 import os
 import json
 import csv
+import re
 import openpyxl
 import xlrd
 
+_INT_RE = re.compile(r'-?(0|[1-9]\d{0,14})')
+_FLOAT_RE = re.compile(r'-?(0|[1-9]\d*)\.\d+')
+
 class DataProcessor:
+    @staticmethod
+    def _typed_cell(value: str):
+        """Turn numeric CSV text into a number so Excel treats it as one.
+        Values like '007' or long ID/phone numbers stay text so nothing is lost."""
+        v = value.strip()
+        if _INT_RE.fullmatch(v):
+            return int(v)
+        if _FLOAT_RE.fullmatch(v) and len(v) <= 16:
+            return float(v)
+        return value
+
     @staticmethod
     def csv_to_json(input_path: str, output_dir: str) -> str:
         """Convert CSV to JSON without Pandas"""
@@ -54,10 +69,10 @@ class DataProcessor:
         wb = openpyxl.Workbook()
         ws = wb.active
         
-        with open(input_path, 'r', encoding='utf-8') as f:
+        with open(input_path, 'r', encoding='utf-8', newline='') as f:
             reader = csv.reader(f)
             for row in reader:
-                ws.append(row)
+                ws.append([DataProcessor._typed_cell(v) for v in row])
         
         wb.save(output_path)
         return output_path
