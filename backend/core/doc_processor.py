@@ -11,37 +11,47 @@ import zipfile
 class DocProcessor:
     @staticmethod
     def get_soffice_path():
-        # Common paths for Windows
-        paths = [
-            r"C:\Program Files\LibreOffice\program\soffice.exe",
-            r"C:\Program Files (x86)\LibreOffice\program\soffice.exe"
-        ]
-        
-        # Check if in PATH
-        if shutil.which("soffice"):
-            return "soffice"
-            
-        for p in paths:
+        """Path to LibreOffice's soffice, or None if it isn't installed."""
+        found = shutil.which("soffice")
+        if found:
+            return found
+        for p in (r"C:\Program Files\LibreOffice\program\soffice.exe",
+                  r"C:\Program Files (x86)\LibreOffice\program\soffice.exe"):
             if os.path.exists(p):
                 return p
-                
-        # If not found, maybe just try 'soffice' and hope or raise error
+        return None
+
+    @staticmethod
+    def word_available() -> bool:
+        """True if Microsoft Word is installed (docx2pdf drives it through COM)."""
+        if platform.system() != "Windows":
+            return platform.system() == "Darwin" and os.path.exists("/Applications/Microsoft Word.app")
+        try:
+            import winreg
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"Word.Application\CLSID"))
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
     def convert_document(file_path: str, target_format: str, output_dir: str) -> str:
         """
         Convert document to target format.
-        Supported: DOCX -> PDF
+        Supported: DOCX -> PDF, using Microsoft Word if installed, otherwise LibreOffice.
         """
         filename = os.path.basename(file_path)
         name, ext = os.path.splitext(filename)
         output_path = os.path.join(output_dir, f"{name}.{target_format}")
-        
+
         if ext.lower() == '.docx' and target_format.lower() == 'pdf':
-            # Use docx2pdf (requires Word installed on Windows/Mac)
-            if platform.system() == "Windows":
-                 convert(file_path, output_path)
-            else:
-                 # FLallback or LibreOffice
-                 subprocess.run(['soffice', '--headless', '--convert-to', 'pdf', '--outdir', output_dir, file_path], check=True)
+            if DocProcessor.word_available():
+                convert(file_path, output_path)
+                return output_path
+            soffice = DocProcessor.get_soffice_path()
+            if not soffice:
+                raise EnvironmentError("Converting Word files needs Microsoft Word or LibreOffice installed.")
+            subprocess.run([soffice, '--headless', '--convert-to', 'pdf', '--outdir', output_dir, file_path],
+                           check=True, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
             return output_path
             
         raise ValueError(f"Unsupported conversion: {ext} to {target_format}")

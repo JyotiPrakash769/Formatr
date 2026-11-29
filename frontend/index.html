@@ -7,6 +7,7 @@
     <title>FORMATR</title>
     <link rel="icon" href="logo.png">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="ui.css">
     <script>
         // Apply the saved theme before first paint so there is no light/dark flash
         (function () {
@@ -39,6 +40,14 @@
             <symbol id="i-sparkle" viewBox="0 0 20 20"><path d="M10 2.5 11.6 8.4 17.5 10l-5.9 1.6L10 17.5l-1.6-5.9L2.5 10l5.9-1.6L10 2.5Z"/></symbol>
             <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></symbol>
             <symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4.25l2.75 1.75"/></symbol>
+            <symbol id="i-refresh" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.5h-3.5"/></symbol>
+            <symbol id="i-key" viewBox="0 0 20 20"><circle cx="7" cy="12" r="3.5"/><path d="m9.5 9.5 6-6M13 6l2 2M15.5 3.5l1.5 1.5"/></symbol>
+            <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4.5 4.5"/></symbol>
+            <symbol id="i-star" viewBox="0 0 20 20"><path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7L10 2.8Z"/></symbol>
+            <symbol id="i-starfill" viewBox="0 0 20 20"><path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7L10 2.8Z" fill="currentColor"/></symbol>
+            <symbol id="i-compare" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 2.5v15" /><path d="M10 2.5a7.5 7.5 0 0 1 0 15Z" fill="currentColor"/></symbol>
+            <symbol id="i-palette" viewBox="0 0 20 20"><path d="M10 2.5a7.5 7.5 0 0 0 0 15c1.2 0 1.6-.8 1.3-1.7-.4-1 .3-2 1.4-2h1.8a3 3 0 0 0 3-3c0-4.6-3.4-8.3-7.5-8.3Z"/><circle cx="6.5" cy="9" r="1"/><circle cx="9" cy="6" r="1"/><circle cx="12.5" cy="6.5" r="1"/></symbol>
+            <symbol id="i-warning" viewBox="0 0 20 20"><path d="M10 3 18 17H2L10 3Z"/><path d="M10 8v4M10 14.5v.2"/></symbol>
             <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.5 16 5v4.5c0 3.9-2.6 6.7-6 8-3.4-1.3-6-4.1-6-8V5l6-2.5Z"/><path d="m7.5 10 1.75 1.75L12.75 8"/></symbol>
         </defs>
     </svg>
@@ -56,10 +65,22 @@
                 </div>
             </div>
 
+            <div class="nav-search" role="search">
+                <svg class="ic"><use href="#i-search"/></svg>
+                <input type="search" id="search" placeholder="Search tools" aria-label="Search tools (Ctrl+K)"
+                    role="combobox" aria-controls="search-results" aria-expanded="false" autocomplete="off" spellcheck="false">
+                <kbd>Ctrl K</kbd>
+                <div class="search-results" id="search-results" role="listbox" hidden></div>
+            </div>
+            <button class="nav-item nav-search-button" id="search-button" title="Search tools (Ctrl+K)" aria-label="Search tools"><svg class="ic"><use href="#i-search"/></svg></button>
+
             <div class="nav-items" role="list">
                 <button class="nav-item" data-page="home" role="listitem"><svg class="ic"><use href="#i-home"/></svg><span>Home</span></button>
                 <div class="nav-sep"></div>
+                <button class="nav-item" data-page="convert" role="listitem"><svg class="ic"><use href="#i-refresh"/></svg><span>Convert anything</span></button>
+                <div class="nav-sep"></div>
                 <button class="nav-item" data-page="images" role="listitem"><svg class="ic"><use href="#i-image"/></svg><span>Images</span></button>
+                <button class="nav-item" data-page="pdf" role="listitem"><svg class="ic"><use href="#i-doc"/></svg><span>PDF</span></button>
                 <button class="nav-item" data-page="documents" role="listitem"><svg class="ic"><use href="#i-doc"/></svg><span>Documents</span></button>
                 <button class="nav-item" data-page="data" role="listitem"><svg class="ic"><use href="#i-table"/></svg><span>Data</span></button>
                 <button class="nav-item" data-page="developer" role="listitem"><svg class="ic"><use href="#i-code"/></svg><span>Developer</span></button>
@@ -72,6 +93,7 @@
                 <div class="engine-status" id="engine-status" title="Conversion engine">
                     <span class="dot"></span><span class="label">Connecting…</span>
                 </div>
+                <button class="nav-item" data-page="history"><svg class="ic"><use href="#i-clock"/></svg><span>History</span></button>
                 <button class="nav-item" data-page="settings"><svg class="ic"><use href="#i-settings"/></svg><span>Settings</span></button>
             </div>
         </nav>
@@ -85,12 +107,14 @@
                     <p>Drop any file and FORMATR suggests what you can do with it. Everything runs on this PC.</p>
                 </header>
 
+                <div id="home-update" class="home-update" hidden></div>
+
                 <div class="hero-drop" id="home-drop" tabindex="0" role="button" aria-label="Choose a file to analyze">
                     <input type="file" id="home-file" hidden>
                     <div class="hero-drop-icon"><svg class="ic ic-lg"><use href="#i-upload"/></svg></div>
                     <div>
-                        <div class="hero-drop-title">Drop a file here</div>
-                        <div class="hero-drop-sub">or <span class="link">browse your PC</span> — images, PDFs, Office files, audio, video, data and code</div>
+                        <div class="hero-drop-title">Drop files here</div>
+                        <div class="hero-drop-sub">or <span class="link">browse your PC</span>. Drop several to convert them together. Tip: right-click a file in Explorer and choose <b>Convert with FORMATR</b>.</div>
                     </div>
                 </div>
 
@@ -107,11 +131,39 @@
                     <div class="tool-grid" id="home-tools"></div>
                 </div>
 
+                <h2 class="section-title"><svg class="ic"><use href="#i-star"/></svg>Pinned tools</h2>
+                <div class="tool-grid" id="pinned-grid"></div>
+
                 <h2 class="section-title" id="recent-title"><svg class="ic"><use href="#i-clock"/></svg>Recent conversions</h2>
                 <div class="list-card" id="recent-list"></div>
             </section>
 
             <!-- CATEGORY PAGES (tool cards rendered by app.js) -->
+            <section class="page" id="page-convert" hidden>
+                <header class="page-header"><h1>Convert anything</h1><p>Drop a file and choose what it should become. FORMATR checks what the file really is, then finds a route, chaining steps when needed (for example EPUB → PDF → Word).</p></header>
+                <div class="tool-grid single" data-category="convert"></div>
+                <h2 class="section-title"><svg class="ic"><use href="#i-sparkle"/></svg>What FORMATR understands</h2>
+                <div class="format-table card">
+                    <div><b>Images</b><span>PNG, JPG, WEBP, AVIF, HEIC, GIF, BMP, TIFF, ICO, SVG, PSD, camera RAW (CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF…)</span></div>
+                    <div><b>Documents</b><span>PDF, Word (DOCX, DOC, RTF, ODT), Excel (XLSX, XLS, ODS), PowerPoint (PPTX, PPT, ODP), Markdown, HTML, TXT</span></div>
+                    <div><b>E-books</b><span>EPUB, MOBI, FB2, CBZ comics, XPS</span></div>
+                    <div><b>Data</b><span>CSV, TSV, JSON, YAML, XML, TOML, .env, SQLite databases</span></div>
+                    <div><b>Audio</b><span>MP3, WAV, M4A, FLAC, OGG, OPUS, AAC, WMA</span></div>
+                    <div><b>Video</b><span>MP4, MKV, WEBM, MOV, AVI, FLV, WMV, MPG, 3GP, TS, animated GIF; SRT and VTT subtitles</span></div>
+                    <div><b>Archives</b><span>ZIP (with passwords), 7z, RAR, TAR, TAR.GZ, GZ, BZ2, XZ</span></div>
+                </div>
+            </section>
+            <section class="page" id="page-pdf" hidden>
+                <header class="page-header"><h1>PDF</h1><p>Merge, split, rotate, number, watermark, protect and convert PDFs.</p></header>
+                <div class="tool-grid" data-category="pdf"></div>
+            </section>
+            <section class="page" id="page-history" hidden>
+                <header class="page-header page-header-row">
+                    <div><h1>History</h1><p>Everything converted on this PC, from the app, the right-click menu, the command line and watched folders.</p></div>
+                    <button class="btn" id="history-clear">Clear history</button>
+                </header>
+                <div class="list-card" id="history-list"></div>
+            </section>
             <section class="page" id="page-images" hidden>
                 <header class="page-header"><h1>Images</h1><p>Convert, compress and resize photos and graphics, or turn them into documents.</p></header>
                 <div class="tool-grid" data-category="images"></div>
@@ -158,13 +210,38 @@
                     </div>
                 </div>
 
-                <h2 class="section-title">Files</h2>
                 <div class="settings-card">
+                    <span class="settings-card-icon"><svg class="ic"><use href="#i-palette"/></svg></span>
                     <div class="settings-card-text">
-                        <div class="settings-card-title">Output folder</div>
-                        <div class="settings-card-desc mono" id="output-dir">Downloads\FORMATR_Output</div>
+                        <div class="settings-card-title">Use my Windows accent colour</div>
+                        <div class="settings-card-desc">Buttons and highlights follow the colour chosen in Windows Settings › Personalisation › Colours</div>
                     </div>
-                    <button class="btn" id="settings-open-folder"><svg class="ic"><use href="#i-folder"/></svg>Open folder</button>
+                    <label class="toggle"><input type="checkbox" id="use-accent" role="switch" aria-label="Use my Windows accent colour"><span></span></label>
+                </div>
+                <div class="settings-card">
+                    <span class="settings-card-icon"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+                    <div class="settings-card-text">
+                        <div class="settings-card-title">Welcome tour</div>
+                        <div class="settings-card-desc">See the quick introduction again</div>
+                    </div>
+                    <button class="btn" id="show-welcome">Show</button>
+                </div>
+
+                <h2 class="section-title">Files</h2>
+                <div class="settings-card settings-card-stack">
+                    <div class="settings-row">
+                        <span class="settings-card-icon"><svg class="ic"><use href="#i-folder"/></svg></span>
+                        <div class="settings-card-text">
+                            <div class="settings-card-title">Output folder</div>
+                            <div class="settings-card-desc mono" id="output-dir">Downloads\FORMATR_Output</div>
+                        </div>
+                        <button class="btn" id="settings-open-folder">Open</button>
+                    </div>
+                    <div class="settings-row settings-row-indent">
+                        <input type="text" id="output-dir-input" aria-label="Output folder path" spellcheck="false">
+                        <button class="btn" id="browse-folder" hidden>Browse…</button>
+                        <button class="btn btn-accent" id="output-dir-save">Change</button>
+                    </div>
                 </div>
                 <div class="settings-card">
                     <div class="settings-card-text">
@@ -172,6 +249,75 @@
                         <div class="settings-card-desc">Clear the list shown on Home (your files are not deleted)</div>
                     </div>
                     <button class="btn" id="settings-clear-recent">Clear list</button>
+                </div>
+
+                <h2 class="section-title">Windows &amp; Office</h2>
+                <div class="settings-card">
+                    <span class="settings-card-icon"><svg class="ic"><use href="#i-file"/></svg></span>
+                    <div class="settings-card-text">
+                        <div class="settings-card-title">FORMATR in the right-click menu</div>
+                        <div class="settings-card-desc" id="context-menu-note">Right-click any file › FORMATR to convert it without opening the app.</div>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="context-menu" role="switch" aria-label="FORMATR in the right-click menu"><span></span></label>
+                </div>
+                <div class="settings-card" id="word-pdf-card" hidden>
+                    <span class="settings-card-icon"><svg class="ic"><use href="#i-doc"/></svg></span>
+                    <div class="settings-card-text">
+                        <div class="settings-card-title">Use Microsoft Word for PDF → Word</div>
+                        <div class="settings-card-desc">Word keeps layouts much better. This turns off Word’s “Word will now convert your PDF…” message (for Word everywhere), because FORMATR runs Word invisibly and can’t click it. Off: FORMATR uses its own simpler converter.</div>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="word-pdf" role="switch" aria-label="Use Microsoft Word for PDF to Word"><span></span></label>
+                </div>
+
+                <h2 class="section-title">Watched folders</h2>
+                <div class="settings-card settings-card-stack">
+                    <div class="settings-row">
+                        <span class="settings-card-icon"><svg class="ic"><use href="#i-folder"/></svg></span>
+                        <div class="settings-card-text">
+                            <div class="settings-card-title">Convert new files automatically</div>
+                            <div class="settings-card-desc">While FORMATR is open, files that land in these folders are converted with the chosen preset. Results go to your output folder.</div>
+                        </div>
+                    </div>
+                    <div class="list-card inner" id="watch-list"></div>
+                    <div class="settings-row settings-row-indent">
+                        <input type="text" id="watch-folder" placeholder="Folder to watch" aria-label="Folder to watch" spellcheck="false">
+                        <button class="btn" id="watch-browse" hidden>Browse…</button>
+                        <div class="select-wrap"><select id="watch-preset" aria-label="What to do with new files"></select></div>
+                        <button class="btn btn-accent" id="watch-add">Watch</button>
+                    </div>
+                </div>
+
+                <h2 class="section-title">My presets</h2>
+                <div class="list-card" id="preset-list"></div>
+
+                <h2 class="section-title">Code translator</h2>
+                <div class="settings-card settings-card-stack">
+                    <div class="settings-row">
+                        <span class="settings-card-icon"><svg class="ic"><use href="#i-code"/></svg></span>
+                        <div class="settings-card-text">
+                            <div class="settings-card-title">Anthropic API key</div>
+                            <div class="settings-card-desc">The Developer page's code translator uses Claude. Your code is sent to Anthropic only when you press Translate. Get a key at console.anthropic.com. <span id="api-key-state"></span></div>
+                        </div>
+                        <button class="btn" id="api-key-remove" hidden>Remove key</button>
+                    </div>
+                    <div class="settings-row settings-row-indent">
+                        <input type="password" id="api-key-input" placeholder="sk-ant-…" aria-label="Anthropic API key" autocomplete="off" spellcheck="false">
+                        <button class="btn btn-accent" id="api-key-save">Save key</button>
+                    </div>
+                </div>
+
+                <h2 class="section-title">Updates</h2>
+                <div class="settings-card settings-card-stack">
+                    <div class="settings-row">
+                        <span class="settings-card-icon"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+                        <div class="settings-card-text">
+                            <div class="settings-card-title">Check for updates</div>
+                            <div class="settings-card-desc">When FORMATR starts, ask GitHub whether a newer release exists. Nothing about you or your files is sent.</div>
+                        </div>
+                        <button class="btn" id="check-now">Check now</button>
+                        <label class="toggle"><input type="checkbox" id="check-updates" role="switch"><span></span></label>
+                    </div>
+                    <div id="update-status" class="settings-row-indent"></div>
                 </div>
 
                 <h2 class="section-title">About</h2>
@@ -187,6 +333,15 @@
     </div>
 
     <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div class="drop-overlay" id="drop-overlay" hidden>
+        <div class="drop-overlay-inner">
+            <svg class="ic ic-lg"><use href="#i-upload"/></svg>
+            <div class="drop-overlay-title">Drop to convert</div>
+            <div class="drop-overlay-sub">Drop on a tool to use it, or anywhere else to see suggestions</div>
+        </div>
+    </div>
+    <script src="ui.js"></script>
+    <script src="features.js"></script>
     <script src="app.js"></script>
 </body>
 

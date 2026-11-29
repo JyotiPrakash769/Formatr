@@ -1,5 +1,5 @@
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 import os
 import shutil
 import uuid
@@ -16,8 +16,11 @@ from backend.core.office_processor import OfficeProcessor
 from backend.core.config_processor import ConfigProcessor
 
 import tempfile
-import struct
+import time
 from pydantic import BaseModel
+from backend import settings, jobs
+from backend.core.translator import translate_code
+from backend.core import preview
 
 
 import subprocess
@@ -26,7 +29,7 @@ import platform
 router = APIRouter()
 
 @router.post("/open-output-folder")
-async def open_output_folder():
+def open_output_folder():
     path = OUTPUT_DIR
     if platform.system() == "Windows":
         os.startfile(path)
@@ -40,17 +43,17 @@ class RevealRequest(BaseModel):
     filename: str
 
 @router.post("/reveal")
-async def reveal_output_file(request: RevealRequest):
+def reveal_output_file(request: RevealRequest):
     """Open the output folder with the given output file selected (Windows), else just the folder."""
     name = os.path.basename(request.filename.replace("\\", "/"))
     path = os.path.join(OUTPUT_DIR, name)
     if name and os.path.isfile(path) and platform.system() == "Windows":
         subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
         return {"message": "File shown"}
-    return await open_output_folder()
+    return open_output_folder()
 
 @router.post("/resize/image")
-async def resize_image(file: UploadFile = File(...), width: int = Form(None), height: int = Form(None), percentage: int = Form(None)):
+def resize_image(file: UploadFile = File(...), width: int = Form(None), height: int = Form(None), percentage: int = Form(None)):
     try:
         input_path = save_upload(file)
         # Fix filename
@@ -60,14 +63,14 @@ async def resize_image(file: UploadFile = File(...), width: int = Form(None), he
         
         # Move to output
         final_path = os.path.join(OUTPUT_DIR, os.path.basename(output_path))
-        os.replace(output_path, final_path)
+        shutil.move(output_path, final_path)
         
         return FileResponse(final_path, filename=os.path.basename(final_path))
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/compress/pdf")
-async def compress_pdf(file: UploadFile = File(...), level: str = Form("medium")):
+def compress_pdf(file: UploadFile = File(...), level: str = Form("medium")):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -75,7 +78,7 @@ async def compress_pdf(file: UploadFile = File(...), level: str = Form("medium")
         output_path = PDFProcessor.compress_pdf(temp_renamed, level)
         
         final_path = os.path.join(OUTPUT_DIR, os.path.basename(output_path))
-        os.replace(output_path, final_path)
+        shutil.move(output_path, final_path)
         
         return FileResponse(final_path, filename=os.path.basename(final_path))
     except Exception as e:
@@ -83,12 +86,48 @@ async def compress_pdf(file: UploadFile = File(...), level: str = Form("medium")
 
 # Use system temp directory for uploads to avoid permission errors
 TEMP_DIR = os.path.join(tempfile.gettempdir(), "formatr_uploads")
-OUTPUT_DIR = os.path.join(os.path.expanduser("~"), "Downloads", "FORMATR_Output")
+OUTPUT_DIR = settings.get("output_dir")
+UPLOAD_MAX_AGE = 30 * 60  # seconds an upload's temp folder is kept after it was created
+
+def _ensure_output_dir():
+    global OUTPUT_DIR
+    try:
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+    except OSError:
+        # The saved folder is gone (e.g. an unplugged drive): fall back to the default
+        OUTPUT_DIR = os.path.join(os.path.expanduser("~"), "Downloads", "FORMATR_Output")
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+def clean_temp(max_age: float = UPLOAD_MAX_AGE):
+    """Delete upload folders older than max_age seconds (0 = all of them)."""
+    if not os.path.isdir(TEMP_DIR):
+        return
+    cutoff = time.time() - max_age
+    from backend.ops import ACTIVE
+    for entry in os.scandir(TEMP_DIR):
+        if os.path.normcase(entry.path) in ACTIVE:
+            continue  # a running conversion is using it
+        try:
+            if entry.stat().st_mtime <= cutoff:
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path, ignore_errors=True)
+                else:
+                    os.remove(entry.path)
+        except OSError:
+            pass  # in use right now; the next sweep gets it
 
 os.makedirs(TEMP_DIR, exist_ok=True)
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+_ensure_output_dir()
+clean_temp(3600)  # leftovers from earlier runs (not ones a command-line run may be using now)
+
+_last_sweep = 0.0
 
 def save_upload(file: UploadFile) -> str:
+    global _last_sweep
+    if time.time() - _last_sweep > 60:
+        _last_sweep = time.time()
+        clean_temp()
+    _ensure_output_dir()
     # Keep the original filename (so outputs are named after it) inside a unique
     # folder per upload, so same-named uploads don't collide.
     safe_name = os.path.basename((file.filename or "upload").replace("\\", "/")) or "upload"
@@ -100,7 +139,7 @@ def save_upload(file: UploadFile) -> str:
     return path
 
 @router.post("/convert/image")
-async def convert_image(file: UploadFile = File(...), target_format: str = Form(...)):
+def convert_image(file: UploadFile = File(...), target_format: str = Form(...)):
     try:
         input_path = save_upload(file)
         # Fix filename to original for output
@@ -112,7 +151,7 @@ async def convert_image(file: UploadFile = File(...), target_format: str = Form(
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/compress/image")
-async def compress_image(file: UploadFile = File(...), size_kb: int = Form(...)):
+def compress_image(file: UploadFile = File(...), size_kb: int = Form(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -131,7 +170,7 @@ async def compress_image(file: UploadFile = File(...), size_kb: int = Form(...))
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/pdf-to-image")
-async def pdf_to_image(file: UploadFile = File(...), format: str = Form("png")):
+def pdf_to_image(file: UploadFile = File(...), format: str = Form("png")):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -151,19 +190,26 @@ async def pdf_to_image(file: UploadFile = File(...), format: str = Form("png")):
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
 
-@router.post("/convert/media")
-async def convert_media(file: UploadFile = File(...), target_format: str = Form(...)):
+def _run_job(job_id, work):
+    """Run a long conversion with progress tracking and cancellation."""
+    jobs.start(job_id)
     try:
-        input_path = save_upload(file)
-        temp_renamed = input_path
-        
-        output_path = AVProcessor.convert_media(temp_renamed, target_format, OUTPUT_DIR)
+        output_path = work()
         return FileResponse(output_path, filename=os.path.basename(output_path))
+    except jobs.Cancelled:
+        return JSONResponse(status_code=499, content={"error": "Cancelled", "cancelled": True})
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
+    finally:
+        jobs.finish(job_id)
+
+@router.post("/convert/media")
+def convert_media(file: UploadFile = File(...), target_format: str = Form(...), job_id: str = Form(None)):
+    input_path = save_upload(file)
+    return _run_job(job_id, lambda: AVProcessor.convert_media(input_path, target_format, OUTPUT_DIR, job_id))
 
 @router.post("/convert/doc")
-async def convert_doc(file: UploadFile = File(...), target_format: str = Form("pdf")):
+def convert_doc(file: UploadFile = File(...), target_format: str = Form("pdf")):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -174,7 +220,7 @@ async def convert_doc(file: UploadFile = File(...), target_format: str = Form("p
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/image-to-pdf")
-async def image_to_pdf(file: UploadFile = File(...), percentage: int = Form(100)):
+def image_to_pdf(file: UploadFile = File(...), percentage: int = Form(100)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -194,7 +240,7 @@ async def image_to_pdf(file: UploadFile = File(...), percentage: int = Form(100)
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/image-to-docx")
-async def image_to_docx(file: UploadFile = File(...), percentage: int = Form(100)):
+def image_to_docx(file: UploadFile = File(...), percentage: int = Form(100)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -210,7 +256,7 @@ async def image_to_docx(file: UploadFile = File(...), percentage: int = Form(100
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/docx-to-image")
-async def docx_to_image(file: UploadFile = File(...), format: str = Form("png")):
+def docx_to_image(file: UploadFile = File(...), format: str = Form("png")):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -243,11 +289,11 @@ class AnalyzeRequest(BaseModel):
     filename: str
 
 @router.post("/analyze")
-async def analyze_file(request: AnalyzeRequest):
+def analyze_file(request: AnalyzeRequest):
     return SmartDetector.analyze_file(request.filename)
 
 @router.post("/convert/archive")
-async def convert_archive(file: UploadFile = File(...), target_format: str = Form(...)):
+def convert_archive(file: UploadFile = File(...), target_format: str = Form(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -258,7 +304,7 @@ async def convert_archive(file: UploadFile = File(...), target_format: str = For
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/extract/images")
-async def extract_images(file: UploadFile = File(...)):
+def extract_images(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -286,19 +332,13 @@ async def extract_images(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/extract/audio")
-async def extract_audio(file: UploadFile = File(...), format: str = Form("mp3")):
-    try:
-        input_path = save_upload(file)
-        temp_renamed = input_path
-        
-        # FFmpeg handles extraction if we just convert video to audio format
-        output_path = AVProcessor.convert_media(temp_renamed, format, OUTPUT_DIR)
-        return FileResponse(output_path, filename=os.path.basename(output_path))
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+def extract_audio(file: UploadFile = File(...), format: str = Form("mp3"), job_id: str = Form(None)):
+    # FFmpeg extracts the soundtrack when converting a video to an audio format
+    input_path = save_upload(file)
+    return _run_job(job_id, lambda: AVProcessor.convert_media(input_path, format, OUTPUT_DIR, job_id))
 
 @router.post("/dev/convert-config")
-async def dev_convert_config(file: UploadFile = File(...), target_format: str = Form(...)):
+def dev_convert_config(file: UploadFile = File(...), target_format: str = Form(...)):
     try:
         input_path = save_upload(file)
         output_path = DevProcessor.convert_config(input_path, target_format, OUTPUT_DIR)
@@ -307,7 +347,7 @@ async def dev_convert_config(file: UploadFile = File(...), target_format: str = 
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/dev/base64")
-async def dev_base64(file: UploadFile = File(...), action: str = Form(...)):
+def dev_base64(file: UploadFile = File(...), action: str = Form(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -322,7 +362,7 @@ async def dev_base64(file: UploadFile = File(...), action: str = Form(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/dev/md-to-pdf")
-async def dev_md_to_pdf(file: UploadFile = File(...)):
+def dev_md_to_pdf(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -336,48 +376,124 @@ class TranslationRequest(BaseModel):
     source_lang: str
     target_lang: str
     code: str
-    api_key: str = None
 
 @router.post("/dev/translate")
-async def dev_translate(request: TranslationRequest):
+def dev_translate(request: TranslationRequest):
+    key = settings.get("anthropic_api_key")
+    if not key:
+        return JSONResponse(status_code=400, content={
+            "error": "Add an Anthropic API key in Settings to use the code translator.", "needs_key": True})
     try:
-        # In a real scenario, we would call an LLM API here.
-        # For this local demo, we will use basic regex replacement for "Hello World" style code 
-        # to demonstrate functionality without needing a real paid key.
-        
-        # NOTE: A real implementation requires `openai` or `google-generativeai` package.
-        
-        if request.api_key:
-             # Placeholder for Real API call
-             # response = client.chat.completions.create(...)
-             pass
-        
-        result = f"# SIMULATED TRANSLATION ({request.source_lang} -> {request.target_lang})\n"
-        result += f"# (To enable real translation, integrate an LLM provider)\n\n"
-        
-        input_code = request.code
-        
-        # Simple Regex Logic for Demo Purposes
-        if request.target_lang == "python":
-            result += input_code.replace("System.out.println", "print").replace("console.log", "print").replace(";", "")
-        elif request.target_lang == "javascript":
-            result += input_code.replace("print", "console.log").replace("System.out.println", "console.log")
-        elif request.target_lang == "java":
-            result += "public class Main {\n    public static void main(String[] args) {\n        "
-            result += input_code.replace("print", "System.out.println").replace("console.log", "System.out.println")
-            result += ";\n    }\n}"
-        else:
-            result += input_code
-            
-        return {"result": result}
+        return {"result": translate_code(request.code, request.source_lang, request.target_lang, key)}
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
 
+# ===== APP / SETTINGS ENDPOINTS =====
+
+class SettingsUpdate(BaseModel):
+    output_dir: str | None = None
+    check_updates: bool | None = None
+    anthropic_api_key: str | None = None
+
+def _public_settings() -> dict:
+    s = settings.load()
+    return {
+        "output_dir": OUTPUT_DIR,
+        "check_updates": s["check_updates"],
+        "has_api_key": bool(s["anthropic_api_key"]),
+    }
+
+@router.get("/settings")
+def get_settings():
+    return _public_settings()
+
+@router.post("/settings")
+def update_settings(update: SettingsUpdate):
+    global OUTPUT_DIR
+    changes = {}
+    if update.output_dir is not None:
+        path = os.path.abspath(os.path.expanduser(update.output_dir.strip()))
+        try:
+            os.makedirs(path, exist_ok=True)
+            probe = os.path.join(path, ".formatr_write_test")
+            with open(probe, "w") as f:
+                f.write("ok")
+            os.remove(probe)
+        except OSError as e:
+            return JSONResponse(status_code=400, content={"error": f"Can't save files in that folder: {e.strerror or e}"})
+        changes["output_dir"] = path
+        OUTPUT_DIR = path
+    if update.check_updates is not None:
+        changes["check_updates"] = update.check_updates
+    if update.anthropic_api_key is not None:
+        changes["anthropic_api_key"] = update.anthropic_api_key.strip()
+    settings.save(changes)
+    return _public_settings()
+
+@router.get("/preview/{name}")
+def preview_output(name: str, size: int = 720):
+    """PNG preview of a converted file in the output folder (first page / first frame)."""
+    path = os.path.join(OUTPUT_DIR, os.path.basename(name))
+    if not os.path.isfile(path) or not preview.can_preview(path):
+        return JSONResponse(status_code=404, content={"error": "No preview"})
+    try:
+        return Response(preview.render_png(path, max(64, min(size, 1600))), media_type="image/png",
+                        headers={"Cache-Control": "no-store"})
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+@router.post("/preview")
+def preview_upload(file: UploadFile = File(...), size: int = Form(720)):
+    """PNG preview of an uploaded file, used for the 'before' side of a comparison."""
+    path = save_upload(file)
+    if not preview.can_preview(path):
+        return JSONResponse(status_code=415, content={"error": "No preview for this file type"})
+    try:
+        return Response(preview.render_png(path, max(64, min(size, 1600))), media_type="image/png")
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+@router.get("/capabilities")
+def capabilities():
+    """What optional helpers this PC has, so the UI can explain instead of failing."""
+    return {
+        "word": DocProcessor.word_available(),
+        "libreoffice": DocProcessor.get_soffice_path() is not None,
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+    }
+
+@router.get("/progress/{job_id}")
+def job_progress(job_id: str):
+    return jobs.get(job_id)
+
+@router.post("/cancel/{job_id}")
+def cancel_job(job_id: str):
+    return {"cancelled": jobs.cancel(job_id)}
+
+def _startup_file():
+    path = os.environ.get("FORMATR_OPEN_FILE")
+    return path if path and os.path.isfile(path) else None
+
+@router.get("/startup-file")
+def startup_file():
+    """The file FORMATR was opened with (Explorer's right-click "Convert with FORMATR")."""
+    path = _startup_file()
+    if not path:
+        return {"file": None}
+    return {"file": {"name": os.path.basename(path), "size": os.path.getsize(path)}}
+
+@router.get("/startup-file/content")
+def startup_file_content():
+    path = _startup_file()
+    if not path:
+        return JSONResponse(status_code=404, content={"error": "No file"})
+    os.environ.pop("FORMATR_OPEN_FILE", None)  # hand it over once; a reload starts empty
+    return FileResponse(path, filename=os.path.basename(path))
 
 # ===== PHASE 1 ENDPOINTS =====
 
 @router.post("/convert/csv-to-json")
-async def convert_csv_to_json(file: UploadFile = File(...)):
+def convert_csv_to_json(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = DataProcessor.csv_to_json(input_path, OUTPUT_DIR)
@@ -386,7 +502,7 @@ async def convert_csv_to_json(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/json-to-csv")
-async def convert_json_to_csv(file: UploadFile = File(...)):
+def convert_json_to_csv(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = DataProcessor.json_to_csv(input_path, OUTPUT_DIR)
@@ -395,7 +511,7 @@ async def convert_json_to_csv(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/csv-to-excel")
-async def convert_csv_to_excel(file: UploadFile = File(...)):
+def convert_csv_to_excel(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = DataProcessor.csv_to_excel(input_path, OUTPUT_DIR)
@@ -404,7 +520,7 @@ async def convert_csv_to_excel(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/excel-to-csv")
-async def convert_excel_to_csv(file: UploadFile = File(...)):
+def convert_excel_to_csv(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = DataProcessor.excel_to_csv(input_path, OUTPUT_DIR)
@@ -413,18 +529,12 @@ async def convert_excel_to_csv(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/video-to-gif")
-async def convert_video_to_gif(file: UploadFile = File(...), fps: int = Form(10), width: int = Form(480)):
-    try:
-        input_path = save_upload(file)
-        temp_renamed = input_path
-        
-        output_path = AVProcessor.video_to_gif(temp_renamed, OUTPUT_DIR, fps, width)
-        return FileResponse(output_path, filename=os.path.basename(output_path))
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+def convert_video_to_gif(file: UploadFile = File(...), fps: int = Form(10), width: int = Form(480), job_id: str = Form(None)):
+    input_path = save_upload(file)
+    return _run_job(job_id, lambda: AVProcessor.video_to_gif(input_path, OUTPUT_DIR, fps, width, job_id))
 
 @router.post("/format/beautify-js")
-async def beautify_js(file: UploadFile = File(...)):
+def beautify_js(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = CodeFormatter.beautify_js(input_path, OUTPUT_DIR)
@@ -433,7 +543,7 @@ async def beautify_js(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/format/minify-js")
-async def minify_js(file: UploadFile = File(...)):
+def minify_js(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = CodeFormatter.minify_js(input_path, OUTPUT_DIR)
@@ -442,7 +552,7 @@ async def minify_js(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/format/beautify-css")
-async def beautify_css(file: UploadFile = File(...)):
+def beautify_css(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = CodeFormatter.beautify_css(input_path, OUTPUT_DIR)
@@ -451,7 +561,7 @@ async def beautify_css(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/format/minify-css")
-async def minify_css(file: UploadFile = File(...)):
+def minify_css(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = CodeFormatter.minify_css(input_path, OUTPUT_DIR)
@@ -460,7 +570,7 @@ async def minify_css(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/format/beautify-html")
-async def beautify_html(file: UploadFile = File(...)):
+def beautify_html(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = CodeFormatter.beautify_html(input_path, OUTPUT_DIR)
@@ -469,7 +579,7 @@ async def beautify_html(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/format/minify-html")
-async def minify_html(file: UploadFile = File(...)):
+def minify_html(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = CodeFormatter.minify_html(input_path, OUTPUT_DIR)
@@ -478,7 +588,7 @@ async def minify_html(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/html-to-pdf")
-async def html_to_pdf(file: UploadFile = File(...)):
+def html_to_pdf(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -505,7 +615,7 @@ async def html_to_pdf(file: UploadFile = File(...)):
 # ===== PHASE 2 TIER 1 ENDPOINTS =====
 
 @router.post("/convert/excel-to-json")
-async def convert_excel_to_json(file: UploadFile = File(...)):
+def convert_excel_to_json(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = DataProcessor.excel_to_json(input_path, OUTPUT_DIR)
@@ -514,7 +624,7 @@ async def convert_excel_to_json(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/xls-to-xlsx")
-async def convert_xls_to_xlsx(file: UploadFile = File(...)):
+def convert_xls_to_xlsx(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = DataProcessor.xls_to_xlsx(input_path, OUTPUT_DIR)
@@ -523,7 +633,7 @@ async def convert_xls_to_xlsx(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/extract/pptx-images")
-async def extract_pptx_images(file: UploadFile = File(...)):
+def extract_pptx_images(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -538,7 +648,7 @@ async def extract_pptx_images(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/extract/pptx-text")
-async def extract_pptx_text(file: UploadFile = File(...)):
+def extract_pptx_text(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -549,7 +659,7 @@ async def extract_pptx_text(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/info/pptx")
-async def get_pptx_info(file: UploadFile = File(...)):
+def get_pptx_info(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -560,7 +670,7 @@ async def get_pptx_info(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/toml-to-json")
-async def convert_toml_to_json(file: UploadFile = File(...)):
+def convert_toml_to_json(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = ConfigProcessor.toml_to_json(input_path, OUTPUT_DIR)
@@ -569,7 +679,7 @@ async def convert_toml_to_json(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/toml-to-yaml")
-async def convert_toml_to_yaml(file: UploadFile = File(...)):
+def convert_toml_to_yaml(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = ConfigProcessor.toml_to_yaml(input_path, OUTPUT_DIR)
@@ -578,7 +688,7 @@ async def convert_toml_to_yaml(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/env-to-json")
-async def convert_env_to_json(file: UploadFile = File(...)):
+def convert_env_to_json(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = ConfigProcessor.env_to_json(input_path, OUTPUT_DIR)
@@ -587,7 +697,7 @@ async def convert_env_to_json(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/json-to-env")
-async def convert_json_to_env(file: UploadFile = File(...)):
+def convert_json_to_env(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = ConfigProcessor.json_to_env(input_path, OUTPUT_DIR)
@@ -596,7 +706,7 @@ async def convert_json_to_env(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/validate/env")
-async def validate_env(file: UploadFile = File(...)):
+def validate_env(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         output_path = ConfigProcessor.validate_env(input_path, OUTPUT_DIR)
@@ -605,7 +715,7 @@ async def validate_env(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/convert/7z-to-zip")
-async def convert_7z_to_zip(file: UploadFile = File(...)):
+def convert_7z_to_zip(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path
@@ -616,7 +726,7 @@ async def convert_7z_to_zip(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 @router.post("/extract/7z")
-async def extract_7z(file: UploadFile = File(...)):
+def extract_7z(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
         temp_renamed = input_path

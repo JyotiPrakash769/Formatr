@@ -9,19 +9,53 @@ try:
 except ImportError:
     pass
 
+RAW_EXT = {'.cr2', '.cr3', '.nef', '.arw', '.dng', '.orf', '.rw2', '.raf', '.pef', '.srw'}
+
+
 class ImageProcessor:
-    SUPPORTED_FORMATS = ['PNG', 'JPEG', 'JPG', 'WEBP', 'BMP', 'TIFF', 'GIF', 'ICO']
+    SUPPORTED_FORMATS = ['PNG', 'JPEG', 'JPG', 'WEBP', 'BMP', 'TIFF', 'GIF', 'ICO', 'AVIF']
 
     @staticmethod
     def open_image(file_path: str) -> Image.Image:
-        """Open any supported image (including SVG) as a fully loaded PIL image."""
-        if file_path.lower().endswith('.svg'):
+        """Open any supported image (SVG, camera RAW, PSD, HEIC, AVIF...) as a fully loaded PIL image."""
+        lower = file_path.lower()
+        if lower.endswith('.svg'):
             with fitz.open(file_path) as doc:
                 pix = doc[0].get_pixmap(alpha=True)
                 return Image.open(io.BytesIO(pix.tobytes("png"))).copy()
+        if os.path.splitext(lower)[1] in RAW_EXT:
+            import rawpy  # camera RAW via LibRaw, developed with the camera's white balance
+            with rawpy.imread(file_path) as raw:
+                rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
+            return Image.fromarray(rgb)
         with Image.open(file_path) as img:
-            img.load()
-            return img.copy()
+            img.load()  # PSD: Pillow reads the flattened composite image
+            out = img.copy()
+        try:
+            from PIL import ImageOps
+            out = ImageOps.exif_transpose(out)  # phone photos: apply the rotation flag
+        except Exception:
+            pass
+        return out
+
+    @staticmethod
+    def strip_metadata(file_path: str, output_dir: str) -> str:
+        """Save a copy without EXIF/GPS/camera data (rotation is applied first, colour profile kept)."""
+        name, ext = os.path.splitext(os.path.basename(file_path))
+        img = ImageProcessor.open_image(file_path)
+        fmt = (ext.lstrip('.').upper() or 'PNG').replace('JPG', 'JPEG')
+        if fmt not in ('JPEG', 'PNG', 'WEBP', 'TIFF', 'BMP', 'GIF', 'AVIF'):
+            fmt, ext = 'JPEG', '.jpg'
+        if fmt == 'JPEG':
+            img = ImageProcessor.to_rgb(img)
+        out = os.path.join(output_dir, f"{name}_clean{ext}")
+        img.info.pop('exif', None)
+        kwargs = {'quality': 95} if fmt in ('JPEG', 'WEBP', 'AVIF') else {}
+        icc = img.info.get('icc_profile')
+        if icc:
+            kwargs['icc_profile'] = icc
+        img.save(out, fmt, exif=b'', **kwargs)
+        return out
 
     @staticmethod
     def to_rgb(img: Image.Image) -> Image.Image:

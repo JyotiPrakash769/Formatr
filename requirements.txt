@@ -1,29 +1,35 @@
-fastapi
-uvicorn
-python-multipart
-Pillow
-PyMuPDF
-docx2pdf
-pillow-heif
-svglib
-requests
+# FORMATR runtime dependencies (pinned so builds are reproducible).
+# Update deliberately: bump a version, run the tests, then build.
 
-python-docx
-PySide6
-markdown
-pyyaml
-xmltodict
-xhtml2pdf
-
-# Phase 1 Extensions
-beautifulsoup4
-jsbeautifier
-cssbeautifier
-lxml
-openpyxl
-
-# Phase 2 Tier 1 Extensions
-xlrd
-python-pptx
-py7zr
-tomli
+fastapi==0.165.0
+uvicorn==0.55.0
+python-multipart==0.0.34
+requests==2.34.2
+pywebview==6.2.1
+windows-toasts==1.4.0 ; sys_platform == "win32"
+anthropic==2.14.0
+Pillow==13.0.0
+pillow-heif==1.9.0
+PyMuPDF==2.2
+docx2pdf==0.1.8
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+xlrd==2.0.2
+xhtml2pdf==0.2.29
+markdown==3.11.4
+PyYAML==6.0.4
+xmltodict==1.0.4
+tomli==2.5.0
+beautifulsoup4==4.15.0
+jsbeautifier==2.0.3
+cssbeautifier==2.0.3
+lxml==6.2.0
+py7zr==1.1.4
+rawpy==0.28.0
+pyzipper==0.4.0
+winrt-Windows.Media.Ocr==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.2957 ; sys_platform == "win32"
+pywin32==312 ; sys_platform == "win32"
