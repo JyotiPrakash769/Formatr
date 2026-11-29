@@ -47,7 +47,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("FORMATR")
-        self.setGeometry(100, 100, 1000, 800)
+        self.resize(1200, 820)
+        self.setMinimumSize(640, 480)
         
         self.browser = QWebEngineView()
         self.setCentralWidget(self.browser)

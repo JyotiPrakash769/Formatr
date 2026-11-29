@@ -30,12 +30,12 @@ else:
     current_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_path = os.path.join(os.path.dirname(current_dir), "frontend")
 
-from backend.api import router as api_router
+from backend.api import router as api_router, OUTPUT_DIR
 app.include_router(api_router, prefix="/api")
 
 @app.get("/api/status")
 async def status():
-    return {"status": "running", "message": "Brutalist Engine Online"}
+    return {"status": "running", "message": "Engine online", "version": app.version, "output_dir": OUTPUT_DIR}
 
 @app.get("/favicon.ico")
 async def favicon():

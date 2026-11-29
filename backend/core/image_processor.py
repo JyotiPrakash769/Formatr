@@ -10,7 +10,7 @@ except ImportError:
     pass
 
 class ImageProcessor:
-    SUPPORTED_FORMATS = ['PNG', 'JPEG', 'JPG', 'WEBP']
+    SUPPORTED_FORMATS = ['PNG', 'JPEG', 'JPG', 'WEBP', 'BMP', 'TIFF', 'GIF', 'ICO']
 
     @staticmethod
     def open_image(file_path: str) -> Image.Image:
@@ -52,9 +52,16 @@ class ImageProcessor:
 
         # Handles SVG, HEIC, TIFF and the standard formats
         img = ImageProcessor.open_image(file_path)
-        if target_format.upper() in ["JPG", "JPEG"]:
+        fmt = target_format.upper()
+        if fmt in ["JPG", "JPEG", "BMP"]:
             img = ImageProcessor.to_rgb(img)
-        img.save(output_path)
+        if fmt == "ICO":
+            # Windows icons max out at 256x256; include the standard sizes that fit
+            img = img.convert("RGBA")
+            sizes = [(s, s) for s in (16, 24, 32, 48, 64, 128, 256) if s <= max(img.size)]
+            img.save(output_path, sizes=sizes or [(16, 16)])
+        else:
+            img.save(output_path)
 
         return output_path
 

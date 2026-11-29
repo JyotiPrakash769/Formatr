@@ -36,6 +36,19 @@ async def open_output_folder():
         subprocess.Popen(["xdg-open", path])
     return {"message": "Folder opened"}
 
+class RevealRequest(BaseModel):
+    filename: str
+
+@router.post("/reveal")
+async def reveal_output_file(request: RevealRequest):
+    """Open the output folder with the given output file selected (Windows), else just the folder."""
+    name = os.path.basename(request.filename.replace("\\", "/"))
+    path = os.path.join(OUTPUT_DIR, name)
+    if name and os.path.isfile(path) and platform.system() == "Windows":
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        return {"message": "File shown"}
+    return await open_output_folder()
+
 @router.post("/resize/image")
 async def resize_image(file: UploadFile = File(...), width: int = Form(None), height: int = Form(None), percentage: int = Form(None)):
     try:
