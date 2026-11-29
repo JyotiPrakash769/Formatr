@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 import os
 
-app = FastAPI(title="FORMATR", version="1.0.0")
+app = FastAPI(title="FORMATR", version="2.0.0")
 
 # Allow CORS for local development
 app.add_middleware(
