@@ -62,6 +62,10 @@ def build():
         # Windows notifications (WinRT projections are loaded dynamically)
         "--collect-all=windows_toasts",
         "--collect-all=winrt",
+        "--collect-all=rawpy",
+        "--hidden-import=pyzipper",
+        "--hidden-import=backend.tool_ops",
+        "--hidden-import=backend.api_ops",
         # Not used by the app; keep them out even if installed in the environment
         "--exclude-module=PySide6",
         "--exclude-module=shiboken6",
@@ -71,7 +75,6 @@ def build():
         # PyMuPDF's optional AI layout add-on (not used) drags in onnxruntime + numpy
         "--exclude-module=pymupdf.layout",
         "--exclude-module=onnxruntime",
-        "--exclude-module=numpy",
         "run_app.py",
     ]
     print("Running:", " ".join(args))

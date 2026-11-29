@@ -60,8 +60,9 @@ def setUpModule():
     raise RuntimeError("server did not start")
 
 
-def tearDownModule():
-    shutil.rmtree(_TMP, ignore_errors=True)
+# Cleaned up when the whole test run ends (other test modules share this server and folder)
+import atexit  # noqa: E402
+atexit.register(shutil.rmtree, _TMP, True)
 
 
 def png_bytes(w=400, h=300, mode="RGB", noisy=False):

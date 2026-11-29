@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import os
 import sys
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 app = FastAPI(title="FORMATR", version=VERSION)
 
 # The API only serves FORMATR's own window. Websites open in the user's browser must not
@@ -41,8 +41,9 @@ if getattr(sys, 'frozen', False):
 else:
     frontend_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
 
-from backend import api, desktop
+from backend import api, api_ops, desktop
 app.include_router(api.router, prefix="/api")
+app.include_router(api_ops.router, prefix="/api")
 
 @app.get("/api/status")
 def status():

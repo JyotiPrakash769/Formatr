@@ -159,6 +159,79 @@ def flash(hwnd: int):
         ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
 
 
+# ---------------------------------------------------------------- Explorer right-click menu
+_MENU_KEY = r"Software\Classes\*\shell\FORMATR"
+
+# (key, label, arguments, AppliesTo filter) — %1 is the clicked file
+MENU_ITEMS = [
+    ("01open", "Open in FORMATR", '"%1"', None),
+    ("02jpg", "Convert to JPG", 'convert --to jpg --notify "%1"', "System.Kind:=picture"),
+    ("03png", "Convert to PNG", 'convert --to png --notify "%1"', "System.Kind:=picture"),
+    ("04pdf", "Convert to PDF", 'convert --to pdf --notify "%1"', None),
+    ("05email", "Compress for email", 'preset email-photo --notify "%1"', "System.Kind:=picture"),
+    ("06clean", "Remove location data", 'preset clean-photo --notify "%1"', "System.Kind:=picture"),
+    ("07whatsapp", "Compress for WhatsApp (16 MB)", 'preset whatsapp-video --notify "%1"', "System.Kind:=video"),
+    ("08mp3", "Extract audio as MP3", 'preset mp3 --notify "%1"', "System.Kind:=video"),
+    ("09smallpdf", "Make PDF smaller", 'preset small-pdf --notify "%1"', 'System.FileExtension:=".pdf"'),
+]
+
+
+def app_exe():
+    """Path of FORMATR.exe when running as the packaged app, else None."""
+    return sys.executable if getattr(sys, "frozen", False) else None
+
+
+def context_menu_installed() -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        import winreg
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, _MENU_KEY))
+        return True
+    except OSError:
+        return False
+
+
+def _delete_tree(root, path):
+    import winreg
+    try:
+        with winreg.OpenKey(root, path, 0, winreg.KEY_ALL_ACCESS) as k:
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, 0)
+                except OSError:
+                    break
+                _delete_tree(root, path + "\\" + sub)
+        winreg.DeleteKey(root, path)
+    except FileNotFoundError:
+        pass
+
+
+def set_context_menu(enable: bool, exe: str = None):
+    """Add/remove the "FORMATR" submenu on every file's right-click menu (current user only)."""
+    if not IS_WINDOWS:
+        raise OSError("Only available on Windows.")
+    import winreg
+    _delete_tree(winreg.HKEY_CURRENT_USER, _MENU_KEY)
+    if not enable:
+        return
+    exe = exe or app_exe()
+    if not exe:
+        raise ValueError("The right-click menu is available in the installed app.")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _MENU_KEY) as k:
+        winreg.SetValueEx(k, "MUIVerb", 0, winreg.REG_SZ, "FORMATR")
+        winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, f'"{exe}",0')
+        winreg.SetValueEx(k, "SubCommands", 0, winreg.REG_SZ, "")
+    for key, label, args, applies in MENU_ITEMS:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{_MENU_KEY}\shell\{key}") as k:
+            winreg.SetValueEx(k, "MUIVerb", 0, winreg.REG_SZ, label)
+            if applies:
+                winreg.SetValueEx(k, "AppliesTo", 0, winreg.REG_SZ, applies)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{_MENU_KEY}\shell\{key}\command") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}" {args}')
+    ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)  # refresh Explorer
+
+
 # ---------------------------------------------------------------- notifications
 def register_aumid(icon_path: str):
     """Register FORMATR's notification identity (name + icon) for the current user."""

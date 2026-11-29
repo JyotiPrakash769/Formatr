@@ -13,6 +13,11 @@ import threading
 import time
 import traceback
 
+# Command line / right-click menu: FORMATR.exe convert --to jpg file ... (no window)
+if len(sys.argv) > 1 and sys.argv[1] in {"convert", "preset", "run", "formats", "presets", "help", "--help", "-h"}:
+    from backend.cli import main as cli_main
+    sys.exit(cli_main(sys.argv[1:]))
+
 # Tell the backend it runs inside the desktop window, and which file (if any) to open.
 # Must happen before the backend is imported.
 os.environ["FORMATR_DESKTOP"] = "1"
@@ -82,6 +87,20 @@ class JsApi:
             return webview.windows[0].native.Handle.ToInt32()
         except Exception:
             return 0
+
+    def open_files(self, multiple: bool = True, accept: str = ""):
+        """Native Open dialog. Returns [{name, size, path}] so files are used in place (no copy)."""
+        import webview
+        exts = [e.strip().lstrip("*.").lower() for e in (accept or "").split(",") if e.strip().startswith(".")]
+        types = (f"Supported files ({';'.join('*.' + e for e in exts)})", "All files (*.*)") if exts else ("All files (*.*)",)
+        result = webview.windows[0].create_file_dialog(webview.FileDialog.OPEN, allow_multiple=bool(multiple),
+                                                       file_types=types) or []
+        return [{"name": os.path.basename(p), "size": os.path.getsize(p), "path": p} for p in result if os.path.isfile(p)]
+
+    def take_dropped(self):
+        """Real paths of the files in the latest drop (WebView2 doesn't give them to the page)."""
+        items, self.dropped = getattr(self, "dropped", []), []
+        return items
 
     def choose_folder(self, start_dir: str = ""):
         import webview
@@ -159,7 +178,36 @@ def main():
         # Real Windows 11 Mica behind the (transparent) page
         js_api.mica = desktop.enable_mica(window.native)
 
+    def on_drop(e):
+        # pywebview exposes the full path of dropped files to Python only
+        files = (e.get("dataTransfer") or {}).get("files") or []
+        js_api.dropped = [{"name": f.get("name"), "size": f.get("size"), "path": f.get("pywebviewFullPath")}
+                          for f in files if f.get("pywebviewFullPath")]
+
+    def on_loaded():
+        from webview.dom import DOMEventHandler
+        try:
+            window.dom.document.events.drop += DOMEventHandler(on_drop, False, False)
+        except Exception:
+            log_error("Drop handler:\n" + traceback.format_exc())
+
     window.events.shown += on_shown
+    window.events.loaded += on_loaded
+
+    # Watched folders run while the app is open; tell the user what was converted
+    from backend import watch
+
+    def watched(done):
+        ok = [d for d in done if not d[3]]
+        if ok:
+            name = os.path.basename(ok[0][2][0]) if ok[0][2] else os.path.basename(ok[0][1])
+            body = f"Saved {name}" if len(ok) == 1 else f"{len(ok)} new files converted"
+            desktop.notify("Watched folder", body, folder=os.path.dirname(ok[0][2][0]) if ok[0][2] else None)
+        for w, path, _, err in done:
+            if err:
+                desktop.notify("Watched folder: couldn't convert", f"{os.path.basename(path)}: {err[:150]}")
+
+    watch.start(watched)
     # private_mode=False + storage_path keep the theme, recent list etc. between launches
     webview.start(
         gui="edgechromium",

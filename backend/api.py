@@ -103,7 +103,10 @@ def clean_temp(max_age: float = UPLOAD_MAX_AGE):
     if not os.path.isdir(TEMP_DIR):
         return
     cutoff = time.time() - max_age
+    from backend.ops import ACTIVE
     for entry in os.scandir(TEMP_DIR):
+        if os.path.normcase(entry.path) in ACTIVE:
+            continue  # a running conversion is using it
         try:
             if entry.stat().st_mtime <= cutoff:
                 if entry.is_dir(follow_symlinks=False):
@@ -115,7 +118,7 @@ def clean_temp(max_age: float = UPLOAD_MAX_AGE):
 
 os.makedirs(TEMP_DIR, exist_ok=True)
 _ensure_output_dir()
-clean_temp(0)  # leftovers from a previous run
+clean_temp(3600)  # leftovers from earlier runs (not ones a command-line run may be using now)
 
 _last_sweep = 0.0
 

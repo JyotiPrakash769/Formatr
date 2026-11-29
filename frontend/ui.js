@@ -59,7 +59,9 @@ function upgradeStaticIcons() {
 
 // ---------- Categories ----------
 const CATEGORIES = {
+    convert: { name: 'Convert anything', icon: 'refresh' },
     images: { name: 'Images', icon: 'image' },
+    pdf: { name: 'PDF', icon: 'doc' },
     documents: { name: 'Documents', icon: 'doc' },
     data: { name: 'Data', icon: 'table' },
     developer: { name: 'Developer', icon: 'code' },
@@ -256,6 +258,11 @@ function previewThumb(name) {
 }
 
 async function beforeUrl(file) {
+    if (file.path) {  // a file used in place (desktop app): render it from disk
+        const res = await postJSON('/api/preview-path', { path: file.path, size: 1400 });
+        if (!res.ok) throw new Error('No preview');
+        return URL.createObjectURL(await res.blob());
+    }
     if (BROWSER_IMAGE.test(file.type)) return URL.createObjectURL(file);
     const form = new FormData();
     form.append('file', file);

@@ -25,205 +25,163 @@ const hidden = (name, value) => ({ type: 'hidden', name, value });
 const ext = (file) => (file && file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '');
 const opts = (...vals) => vals.map(v => [v, v.toUpperCase()]);
 
+const IMG = 'image/*,.heic,.heif,.avif,.svg,.tif,.tiff,.bmp,.ico,.psd,.cr2,.cr3,.nef,.arw,.dng,.orf,.rw2,.raf,.pef,.srw';
+const VID = 'video/*,.mkv,.mov,.avi,.flv,.wmv,.mpg,.3gp,.ts';
+const AUD = 'audio/*,.m4a,.flac,.ogg,.opus,.wma,.aac';
+const txt = (name, label, placeholder, value = '', type = 'text') => ({ type, name, label, placeholder, value });
+
 const TOOLS = [
+    // Universal
+    {
+        id: 'convert', cat: 'convert', icon: 'refresh', title: 'Convert to anything',
+        desc: 'Drop any file and pick what it should become. FORMATR finds the route, even across several steps.',
+        accept: '', custom: 'convert', long: true,
+    },
+
     // Images
     {
         id: 'img-convert', compare: true, cat: 'images', icon: 'image', title: 'Convert image',
-        desc: 'Change the format of a photo or graphic, including HEIC and SVG.',
-        accept: 'image/*,.heic,.heif,.svg,.tif,.tiff,.bmp,.ico', endpoint: '/api/convert/image',
-        fields: [sel('target_format', 'Convert to', opts('PNG', 'JPG', 'WEBP', 'BMP', 'TIFF', 'GIF', 'ICO'))],
-        smart: { convert_image: {} },
+        desc: 'Change the format of a photo or graphic, including HEIC, AVIF, SVG, PSD and camera RAW.',
+        accept: IMG, fields: [sel('target_format', 'Convert to', opts('PNG', 'JPG', 'WEBP', 'AVIF', 'BMP', 'TIFF', 'GIF', 'ICO'))],
     },
     {
         id: 'img-compress', compare: true, cat: 'images', icon: 'image', title: 'Compress to a size',
         desc: 'Shrink a picture until it fits under a file size. Saves as JPG.',
-        accept: 'image/*,.heic,.heif,.svg', endpoint: '/api/compress/image',
-        fields: [{ type: 'number', name: 'size_kb', label: 'Maximum size', value: 500, min: 1, unit: 'KB' }],
-        smart: { compress_image: {} },
+        accept: IMG, fields: [{ type: 'number', name: 'size_kb', label: 'Maximum size', value: 500, min: 1, unit: 'KB' }],
     },
     {
-        id: 'img-resize', compare: true, cat: 'images', icon: 'image', title: 'Resize',
-        desc: 'Scale an image down while keeping its proportions.',
-        accept: 'image/*', endpoint: '/api/resize/image', needsDims: true,
+        id: 'img-resize', compare: true, cat: 'images', icon: 'image', title: 'Resize', needsDims: true,
+        desc: 'Scale an image down while keeping its proportions.', accept: IMG,
         fields: [{
             type: 'range', name: 'percentage', label: 'Scale', min: 1, max: 100, value: 50, show: v => `${v}%`,
             hint: (v, card) => card.dims
                 ? `${card.dims.w} × ${card.dims.h}  →  ${Math.max(1, Math.round(card.dims.w * v / 100))} × ${Math.max(1, Math.round(card.dims.h * v / 100))} px`
                 : 'Choose an image to preview the new size',
         }],
-        smart: { resize_image: {} },
+    },
+    {
+        id: 'img-strip', compare: true, cat: 'images', icon: 'shield', title: 'Remove hidden photo data',
+        desc: 'Delete location (GPS), camera and date details before you share a photo.', accept: IMG,
     },
     {
         id: 'img-to-doc', cat: 'images', icon: 'doc', title: 'Image to PDF or Word',
-        desc: 'Place an image on a page as a PDF or DOCX document.',
-        accept: 'image/*', endpoint: v => v.output === 'docx' ? '/api/convert/image-to-docx' : '/api/convert/image-to-pdf',
+        desc: 'Place an image on a page as a PDF or DOCX document.', accept: IMG,
         fields: [
             seg('output', 'Create', [['pdf', 'PDF'], ['docx', 'Word (DOCX)']]),
             { type: 'range', name: 'percentage', label: 'Image scale', min: 10, max: 100, value: 100, show: v => `${v}%` },
         ],
-        smart: { image_to_pdf: { output: 'pdf' }, image_to_docx: { output: 'docx' } },
     },
+
+    // PDF toolkit
+    { id: 'pdf-merge', cat: 'pdf', icon: 'doc', title: 'Merge PDFs', multi: true, verb: 'Merge', desc: 'Combine PDFs and images into one PDF, in the order you add them.', accept: '.pdf,' + IMG, fields: [txt('name', 'File name', 'merged', 'merged')] },
+    {
+        id: 'pdf-split', cat: 'pdf', icon: 'doc', title: 'Split PDF', desc: 'Save every page separately, or split into ranges.', accept: '.pdf',
+        fields: [seg('mode', 'Split', [['every', 'Every page'], ['ranges', 'By ranges']]), txt('ranges', 'Ranges (for “By ranges”)', 'e.g. 1-3; 4-6; 7-')],
+    },
+    { id: 'pdf-compress', compare: true, cat: 'pdf', icon: 'doc', title: 'Compress PDF', desc: 'Make a PDF smaller by recompressing the images inside it.', accept: '.pdf',
+        fields: [seg('level', 'Optimise for', [['high', 'Smallest file'], ['medium', 'Balanced'], ['low', 'Best quality']], 'medium')] },
+    {
+        id: 'pdf-rotate', cat: 'pdf', icon: 'refresh', title: 'Rotate pages', desc: 'Turn all pages, or just some of them.', accept: '.pdf',
+        fields: [seg('angle', 'Turn', [['90', '90° right'], ['180', '180°'], ['270', '90° left']]), txt('pages', 'Pages', 'all, odd, even or e.g. 1-3, 5', 'all')],
+    },
+    { id: 'pdf-pages', cat: 'pdf', icon: 'doc', title: 'Reorder or delete pages', desc: 'List the pages to keep, in the order you want them.', accept: '.pdf',
+        fields: [txt('pages', 'Pages to keep', 'e.g. 3, 1-2, 5-')] },
+    {
+        id: 'pdf-number', cat: 'pdf', icon: 'doc', title: 'Add page numbers', desc: 'Number every page, in any corner.', accept: '.pdf',
+        fields: [
+            sel('position', 'Position', [['bottom-center', 'Bottom centre'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-center', 'Top centre'], ['top-right', 'Top right']]),
+            seg('format', 'Style', [['{n}', '1'], ['Page {n}', 'Page 1'], ['Page {n} of {total}', 'Page 1 of 9']]),
+        ],
+    },
+    { id: 'pdf-watermark', cat: 'pdf', icon: 'doc', title: 'Watermark', desc: 'Stamp text like CONFIDENTIAL or DRAFT across every page.', accept: '.pdf',
+        fields: [txt('text', 'Text', 'CONFIDENTIAL', 'CONFIDENTIAL'), { type: 'range', name: 'opacity', label: 'Strength', min: 5, max: 60, value: 15, show: v => `${v}%` }] },
+    { id: 'pdf-protect', cat: 'pdf', icon: 'key', title: 'Add a password', desc: 'Lock a PDF with strong AES-256 encryption.', accept: '.pdf',
+        fields: [txt('password', 'Password', 'At least 4 characters', '', 'password')] },
+    { id: 'pdf-unlock', cat: 'pdf', icon: 'key', title: 'Remove a password', desc: 'Save an unlocked copy of a PDF whose password you know.', accept: '.pdf',
+        fields: [txt('password', 'Password', 'The current password', '', 'password')] },
+    { id: 'pdf-to-word', cat: 'pdf', icon: 'doc', title: 'PDF to Word', desc: 'Turn a PDF into an editable DOCX.', accept: '.pdf' },
+    { id: 'pdf-to-text', cat: 'pdf', icon: 'doc', title: 'PDF to text', long: true, desc: 'Get the text out of a PDF. Scanned pages are read with text recognition.', accept: '.pdf' },
+    { id: 'pdf-to-images', cat: 'pdf', icon: 'image', title: 'PDF to images', desc: 'Save every page as a picture. Multi-page PDFs come out as a ZIP.', accept: '.pdf',
+        fields: [seg('format', 'Image format', opts('png', 'jpg'))] },
 
     // Documents
-    {
-        id: 'pdf-compress', compare: true, cat: 'documents', icon: 'doc', title: 'Compress PDF',
-        desc: 'Make a PDF smaller by recompressing the images inside it.',
-        accept: '.pdf', endpoint: '/api/compress/pdf',
-        fields: [seg('level', 'Optimise for', [['high', 'Smallest file'], ['medium', 'Balanced'], ['low', 'Best quality']], 'medium')],
-        smart: { compress_pdf: {} },
-    },
-    {
-        id: 'pdf-to-images', cat: 'documents', icon: 'image', title: 'PDF to images',
-        desc: 'Save every page as a picture. Multi-page PDFs come out as a ZIP.',
-        accept: '.pdf', endpoint: '/api/convert/pdf-to-image',
-        fields: [seg('format', 'Image format', opts('png', 'jpg'))],
-        smart: { pdf_to_image: {} },
-    },
-    {
-        id: 'word-to-pdf', cat: 'documents', icon: 'doc', title: 'Word to PDF',
-        desc: 'Turn a DOCX document into a PDF.',
-        note: 'Uses Microsoft Word, or LibreOffice if Word isn’t installed.',
-        accept: '.docx', endpoint: '/api/convert/doc', needs: 'word', fields: [hidden('target_format', 'pdf')],
-        smart: { doc_to_pdf: {} },
-    },
-    {
-        id: 'word-to-images', cat: 'documents', icon: 'image', title: 'Word to images',
-        desc: 'Save each page of a DOCX document as a picture.',
-        note: 'Uses Microsoft Word, or LibreOffice if Word isn’t installed.',
-        accept: '.docx', endpoint: '/api/convert/docx-to-image', needs: 'word',
-        fields: [seg('format', 'Image format', opts('png', 'jpg'))],
-    },
-    {
-        id: 'extract-images', cat: 'documents', icon: 'image', title: 'Extract images',
-        desc: 'Pull the pictures out of a Word file, or save PDF pages as images.',
-        accept: '.pdf,.docx', endpoint: '/api/extract/images',
-        smart: { extract_media_pdf: {}, extract_media_doc: {} },
-    },
-    {
-        id: 'pptx-tools', cat: 'documents', icon: 'doc', title: 'PowerPoint tools',
-        desc: 'Get the pictures, the text or a summary out of a PPTX deck.',
-        accept: '.pptx',
-        endpoint: v => ({ images: '/api/extract/pptx-images', text: '/api/extract/pptx-text', info: '/api/info/pptx' })[v.action],
-        fields: [seg('action', 'Get', [['images', 'Images'], ['text', 'Text'], ['info', 'Summary']])],
-        smart: { extract_pptx_images: { action: 'images' }, extract_pptx_text: { action: 'text' }, pptx_info: { action: 'info' } },
-    },
-    {
-        id: 'md-to-pdf', cat: 'documents', icon: 'doc', title: 'Markdown to PDF',
-        desc: 'Render a Markdown file as a clean, printable PDF.',
-        accept: '.md,.markdown', endpoint: '/api/dev/md-to-pdf',
-        smart: { md_to_pdf: {} },
-    },
-    {
-        id: 'html-to-pdf', cat: 'documents', icon: 'doc', title: 'Web page to PDF',
-        desc: 'Turn a saved HTML file into a PDF.',
-        accept: '.html,.htm', endpoint: '/api/convert/html-to-pdf',
-        smart: { html_to_pdf: {} },
-    },
+    { id: 'office-to-pdf', cat: 'documents', icon: 'doc', title: 'Office to PDF', needs: 'office', desc: 'Word, Excel, PowerPoint, OpenDocument and RTF files to PDF.',
+        note: 'Uses Microsoft Office, or LibreOffice if Office isn’t installed.', accept: '.docx,.doc,.rtf,.odt,.xlsx,.xls,.ods,.pptx,.ppt,.odp,.txt' },
+    { id: 'ocr', cat: 'documents', icon: 'doc', title: 'Text recognition (OCR)', long: true, desc: 'Read the text in photos, screenshots and scanned PDFs, using Windows’ built-in OCR.',
+        accept: '.pdf,' + IMG, fields: [seg('output', 'Create', [['txt', 'Text file'], ['pdf', 'Searchable PDF']])] },
+    { id: 'ebook-to-pdf', cat: 'documents', icon: 'doc', title: 'E-book to PDF', desc: 'EPUB, MOBI, FB2, CBZ comics and XPS to PDF.', accept: '.epub,.mobi,.fb2,.cbz,.xps' },
+    { id: 'word-to-images', cat: 'documents', icon: 'image', title: 'Word to images', needs: 'office', desc: 'Save each page of a document as a picture.', accept: '.docx,.doc,.rtf,.odt',
+        fields: [seg('format', 'Image format', opts('png', 'jpg'))] },
+    { id: 'extract-images', cat: 'documents', icon: 'image', title: 'Extract images', desc: 'Pull the pictures out of a Word file, or save PDF pages as images.', accept: '.pdf,.docx' },
+    { id: 'pptx-tools', cat: 'documents', icon: 'doc', title: 'PowerPoint tools', desc: 'Get the pictures, the text or a summary out of a PPTX deck.', accept: '.pptx',
+        fields: [seg('action', 'Get', [['images', 'Images'], ['text', 'Text'], ['info', 'Summary']])] },
+    { id: 'md-to-pdf', cat: 'documents', icon: 'doc', title: 'Markdown to PDF', desc: 'Render a Markdown file as a clean, printable PDF.', accept: '.md,.markdown' },
+    { id: 'html-to-pdf', cat: 'documents', icon: 'doc', title: 'Web page to PDF', desc: 'Turn a saved HTML file into a PDF.', accept: '.html,.htm' },
 
     // Data
-    { id: 'csv-excel', cat: 'data', icon: 'table', title: 'CSV to Excel', desc: 'Open-ready XLSX with numbers kept as numbers.', accept: '.csv', endpoint: '/api/convert/csv-to-excel', smart: { csv_to_excel: {} } },
-    { id: 'excel-csv', cat: 'data', icon: 'table', title: 'Excel to CSV', desc: 'Export the first sheet of an XLSX or XLS file.', accept: '.xlsx,.xls', endpoint: '/api/convert/excel-to-csv', smart: { excel_to_csv: {} } },
-    { id: 'csv-json', cat: 'data', icon: 'table', title: 'CSV to JSON', desc: 'Each row becomes an object keyed by the header.', accept: '.csv', endpoint: '/api/convert/csv-to-json', smart: { csv_to_json: {} } },
-    { id: 'excel-json', cat: 'data', icon: 'table', title: 'Excel to JSON', desc: 'Rows of the first sheet as a list of objects.', accept: '.xlsx,.xls', endpoint: '/api/convert/excel-to-json', smart: { excel_to_json: {} } },
-    { id: 'json-csv', cat: 'data', icon: 'table', title: 'JSON to CSV', desc: 'Flatten a list of objects, like [{…}, {…}], into a table.', accept: '.json', endpoint: '/api/convert/json-to-csv', smart: { json_to_csv: {} } },
-    { id: 'xls-xlsx', cat: 'data', icon: 'table', title: 'Upgrade XLS to XLSX', desc: 'Convert an old Excel 97–2003 workbook to the modern format.', accept: '.xls', endpoint: '/api/convert/xls-to-xlsx', smart: { xls_to_xlsx: {} } },
+    { id: 'csv-excel', cat: 'data', icon: 'table', title: 'CSV to Excel', desc: 'Open-ready XLSX with numbers kept as numbers.', accept: '.csv' },
+    { id: 'excel-csv', cat: 'data', icon: 'table', title: 'Excel to CSV', desc: 'Export one sheet, or every sheet as separate CSVs.', accept: '.xlsx,.xls',
+        fields: [seg('sheets', 'Sheets', [['first', 'First sheet'], ['all', 'All sheets']])] },
+    { id: 'csv-json', cat: 'data', icon: 'table', title: 'CSV to JSON', desc: 'Each row becomes an object keyed by the header.', accept: '.csv' },
+    { id: 'excel-json', cat: 'data', icon: 'table', title: 'Excel to JSON', desc: 'Rows as a list of objects, for one sheet or all of them.', accept: '.xlsx,.xls',
+        fields: [seg('sheets', 'Sheets', [['first', 'First sheet'], ['all', 'All sheets']])] },
+    { id: 'json-csv', cat: 'data', icon: 'table', title: 'JSON to CSV', desc: 'Flatten a list of objects, like [{…}, {…}], into a table.', accept: '.json' },
+    { id: 'sqlite-export', cat: 'data', icon: 'table', title: 'Export a database', desc: 'Every table of a SQLite database to Excel (one sheet each) or CSV.', accept: '.sqlite,.sqlite3,.db,.db3',
+        fields: [seg('format', 'Export to', [['xlsx', 'Excel'], ['csv', 'CSV']])] },
+    { id: 'xls-xlsx', cat: 'data', icon: 'table', title: 'Upgrade XLS to XLSX', desc: 'Convert an old Excel 97–2003 workbook to the modern format.', accept: '.xls' },
 
     // Developer
-    {
-        id: 'config-convert', cat: 'developer', icon: 'code', title: 'Convert config',
-        desc: 'Switch a config file between JSON, YAML and XML.',
-        accept: '.json,.yaml,.yml,.xml', endpoint: '/api/dev/convert-config',
-        fields: [seg('target_format', 'Convert to', opts('json', 'yaml', 'xml'))],
-        smart: { convert_config: {} },
-    },
-    {
-        id: 'toml-convert', cat: 'developer', icon: 'code', title: 'Convert TOML',
-        desc: 'Turn a TOML file into JSON or YAML.',
-        accept: '.toml', endpoint: v => v.target === 'yaml' ? '/api/convert/toml-to-yaml' : '/api/convert/toml-to-json',
-        fields: [seg('target', 'Convert to', opts('json', 'yaml'))],
-        smart: { toml_to_json: { target: 'json' }, toml_to_yaml: { target: 'yaml' } },
-    },
-    {
-        id: 'env-tools', cat: 'developer', icon: 'code', title: '.env tools',
-        desc: 'Check a .env file, or convert it to and from JSON.',
-        accept: '.env,.json,.txt',
-        endpoint: v => ({ 'to-json': '/api/convert/env-to-json', validate: '/api/validate/env', 'from-json': '/api/convert/json-to-env' })[v.action],
-        fields: [seg('action', 'Action', [['validate', 'Check'], ['to-json', '.env → JSON'], ['from-json', 'JSON → .env']])],
-        smart: { validate_env: { action: 'validate' }, env_to_json: { action: 'to-json' } },
-    },
-    {
-        id: 'code-format', cat: 'developer', icon: 'code', title: 'Format code',
-        desc: 'Tidy up or minify JavaScript, CSS and HTML.',
-        accept: '.js,.mjs,.cjs,.css,.html,.htm',
-        endpoint: (v, file) => {
-            const lang = { js: 'js', mjs: 'js', cjs: 'js', css: 'css', html: 'html', htm: 'html' }[ext(file)];
-            if (!lang) throw new Error('Choose a .js, .css or .html file.');
-            return `/api/format/${v.action}-${lang}`;
-        },
-        fields: [seg('action', 'Style', [['beautify', 'Beautify'], ['minify', 'Minify']])],
-        smart: {
-            beautify_js: { action: 'beautify' }, beautify_css: { action: 'beautify' }, beautify_html: { action: 'beautify' },
-            minify_js: { action: 'minify' }, minify_css: { action: 'minify' }, minify_html: { action: 'minify' },
-        },
-    },
-    {
-        id: 'base64', cat: 'developer', icon: 'code', title: 'Base64',
-        desc: 'Encode any file as Base64 text, or decode it back.',
-        accept: '', endpoint: '/api/dev/base64',
-        fields: [seg('action', 'Action', [['encode', 'Encode'], ['decode', 'Decode']])],
-        smart: { base64_encode: { action: 'encode' }, base64_decode: { action: 'decode' } },
-    },
-    { id: 'translator', cat: 'developer', icon: 'code', title: 'Code translator (preview)', custom: 'translator' },
+    { id: 'config-convert', cat: 'developer', icon: 'code', title: 'Convert config', desc: 'Switch a config file between JSON, YAML and XML.', accept: '.json,.yaml,.yml,.xml',
+        fields: [seg('target_format', 'Convert to', opts('json', 'yaml', 'xml'))] },
+    { id: 'toml-convert', cat: 'developer', icon: 'code', title: 'Convert TOML', desc: 'Turn a TOML file into JSON or YAML.', accept: '.toml', fields: [seg('target', 'Convert to', opts('json', 'yaml'))] },
+    { id: 'env-tools', cat: 'developer', icon: 'code', title: '.env tools', desc: 'Check a .env file, or convert it to and from JSON.', accept: '.env,.json,.txt',
+        fields: [seg('action', 'Action', [['validate', 'Check'], ['to-json', '.env → JSON'], ['from-json', 'JSON → .env']])] },
+    { id: 'code-format', cat: 'developer', icon: 'code', title: 'Format code', desc: 'Tidy up or minify JavaScript, CSS and HTML.', accept: '.js,.mjs,.cjs,.css,.html,.htm',
+        fields: [seg('action', 'Style', [['beautify', 'Beautify'], ['minify', 'Minify']])] },
+    { id: 'base64', cat: 'developer', icon: 'code', title: 'Base64', desc: 'Encode any file as Base64 text, or decode it back.', accept: '',
+        fields: [seg('action', 'Action', [['encode', 'Encode'], ['decode', 'Decode']])] },
+    { id: 'translator', cat: 'developer', icon: 'code', title: 'Code translator', custom: 'translator' },
 
     // Audio
-    {
-        id: 'audio-convert', cat: 'audio', icon: 'music', title: 'Convert audio',
-        desc: 'Change the format of a song, recording or voice note.',
-        accept: 'audio/*,.m4a,.flac,.ogg', endpoint: '/api/convert/media', longRunning: true,
-        fields: [sel('target_format', 'Convert to', opts('mp3', 'wav', 'm4a', 'flac', 'ogg', 'aac'))],
-        smart: { convert_audio: {} },
-    },
+    { id: 'audio-convert', cat: 'audio', icon: 'music', title: 'Convert audio', long: true, desc: 'Change the format of a song, recording or voice note.', accept: AUD,
+        fields: [sel('target_format', 'Convert to', opts('mp3', 'wav', 'm4a', 'flac', 'ogg', 'opus', 'aac'))] },
+    { id: 'audio-trim', cat: 'audio', icon: 'music', title: 'Trim audio', long: true, desc: 'Keep just the part you want. Leave a box empty to keep the start or end.', accept: AUD + ',' + VID,
+        fields: [txt('start', 'Start', 'e.g. 0:15'), txt('end', 'End', 'e.g. 1:30')] },
+    { id: 'audio-normalize', cat: 'audio', icon: 'music', title: 'Even out volume', long: true, desc: 'Make quiet or loud recordings a consistent, comfortable level (−16 LUFS).', accept: AUD + ',' + VID },
+    { id: 'audio-bitrate', cat: 'audio', icon: 'music', title: 'Change audio quality', long: true, desc: 'Re-encode as MP3 at a chosen bitrate: smaller files or better sound.', accept: AUD + ',' + VID,
+        fields: [seg('bitrate', 'Quality', [['64', '64 kbps · voice'], ['128', '128 kbps'], ['192', '192 kbps'], ['320', '320 kbps · best']], '128')] },
+    { id: 'audio-silence', cat: 'audio', icon: 'music', title: 'Remove silence', long: true, desc: 'Cut out the quiet gaps in lectures, podcasts and voice notes.', accept: AUD,
+        fields: [seg('threshold', 'Treat as silence', [['-55', 'Very quiet only'], ['-45', 'Quiet'], ['-35', 'Soft sounds too']], '-45')] },
 
     // Video
-    {
-        id: 'video-convert', cat: 'video', icon: 'video', title: 'Convert video',
-        desc: 'Change the container or format of a video.',
-        accept: 'video/*,.mkv,.mov,.avi,.flv', endpoint: '/api/convert/media', longRunning: true,
-        fields: [sel('target_format', 'Convert to', opts('mp4', 'mkv', 'webm', 'mov', 'avi'))],
-        smart: { convert_video: {} },
-    },
-    {
-        id: 'extract-audio', cat: 'video', icon: 'music', title: 'Extract audio',
-        desc: 'Save just the soundtrack of a video.',
-        accept: 'video/*,.mkv,.mov,.avi,.flv', endpoint: '/api/extract/audio', longRunning: true,
-        fields: [seg('format', 'Audio format', opts('mp3', 'wav', 'm4a', 'flac'))],
-        smart: { extract_audio: {} },
-    },
-    {
-        id: 'video-gif', cat: 'video', icon: 'image', title: 'Video to GIF',
-        desc: 'Make a looping GIF with an optimised colour palette.',
-        accept: 'video/*,.mkv,.mov,.avi,.flv', endpoint: '/api/convert/video-to-gif', longRunning: true,
+    { id: 'video-compress', compare: false, cat: 'video', icon: 'video', title: 'Compress video to a size', long: true, desc: 'Fit a video under a size limit for WhatsApp, Discord or email.', accept: VID,
+        fields: [seg('target_mb', 'Fit under', [['10', '10 MB · Discord'], ['16', '16 MB · WhatsApp'], ['25', '25 MB · email'], ['50', '50 MB']], '16')] },
+    { id: 'video-trim', cat: 'video', icon: 'video', title: 'Trim video', long: true, desc: 'Keep just the part you want. Leave a box empty to keep the start or end.', accept: VID,
+        fields: [txt('start', 'Start', 'e.g. 0:05'), txt('end', 'End', 'e.g. 1:20'), seg('mode', 'Cut', [['precise', 'Exact (re-encode)'], ['fast', 'Instant (nearest keyframe)']])] },
+    { id: 'video-resize', cat: 'video', icon: 'video', title: 'Change resolution', long: true, desc: 'Scale a video down to a standard size.', accept: VID,
+        fields: [seg('height', 'Resolution', [['480', '480p'], ['720', '720p'], ['1080', '1080p']], '720')] },
+    { id: 'video-convert', cat: 'video', icon: 'video', title: 'Convert video', long: true, desc: 'Change the container or format of a video.', accept: VID,
+        fields: [sel('target_format', 'Convert to', opts('mp4', 'mkv', 'webm', 'mov', 'avi'))] },
+    { id: 'extract-audio', cat: 'video', icon: 'music', title: 'Extract audio', long: true, desc: 'Save just the soundtrack of a video.', accept: VID,
+        fields: [seg('format', 'Audio format', opts('mp3', 'wav', 'm4a', 'flac'))] },
+    { id: 'video-gif', cat: 'video', icon: 'image', title: 'Video to GIF', long: true, desc: 'Make a looping GIF with an optimised colour palette.', accept: VID,
         fields: [
             seg('width', 'Width', [['320', '320 px'], ['480', '480 px'], ['640', '640 px'], ['720', '720 px']], '480'),
             { type: 'range', name: 'fps', label: 'Frames per second', min: 5, max: 30, value: 10, show: v => `${v} fps`, hint: v => v > 15 ? 'Smoother, but a much bigger file' : 'Good balance of size and smoothness' },
-        ],
-        smart: { video_to_gif: {} },
-    },
+        ] },
+    { id: 'video-mute', cat: 'video', icon: 'video', title: 'Remove sound', long: true, desc: 'Strip the audio track without re-encoding the picture.', accept: VID },
+    { id: 'video-frames', cat: 'video', icon: 'image', title: 'Save frames as images', long: true, desc: 'Grab a still every few seconds (as a ZIP).', accept: VID,
+        fields: [seg('every', 'One frame every', [['0.5', '½ s'], ['1', '1 s'], ['5', '5 s'], ['10', '10 s']], '1'), seg('format', 'Format', opts('jpg', 'png'))] },
+    { id: 'subtitles', cat: 'video', icon: 'doc', title: 'Convert subtitles', desc: 'Switch subtitles between SRT and WebVTT.', accept: '.srt,.vtt',
+        fields: [seg('target', 'Convert to', [['vtt', 'WebVTT (.vtt)'], ['srt', 'SubRip (.srt)']])] },
 
     // Archives
-    {
-        id: 'archive-convert', cat: 'archives', icon: 'archive', title: 'Repack archive',
-        desc: 'Switch between ZIP, TAR and TAR.GZ.',
-        accept: '.zip,.tar,.gz,.tgz,.bz2,.xz', endpoint: '/api/convert/archive',
-        fields: [seg('target_format', 'Convert to', [['zip', 'ZIP'], ['gztar', 'TAR.GZ'], ['tar', 'TAR']])],
-        smart: { convert_archive: {} },
-    },
-    {
-        id: '7z-zip', cat: 'archives', icon: 'archive', title: '7z to ZIP',
-        desc: 'Repack a 7-Zip archive as a ZIP that opens anywhere.',
-        accept: '.7z', endpoint: '/api/convert/7z-to-zip',
-        smart: { '7z_to_zip': {} },
-    },
+    { id: 'archive-create', cat: 'archives', icon: 'archive', title: 'Create an archive', multi: true, verb: 'Pack', desc: 'Pack files into a ZIP, 7z or TAR.GZ, optionally with a password.', accept: '',
+        fields: [seg('format', 'Type', [['zip', 'ZIP'], ['7z', '7z'], ['tar.gz', 'TAR.GZ']]), txt('name', 'File name', 'archive'), txt('password', 'Password (optional)', 'Leave empty for none', '', 'password')] },
+    { id: 'archive-extract', cat: 'archives', icon: 'archive', title: 'Extract any archive', desc: 'Open ZIP, 7z, RAR, TAR and GZ archives into a ZIP that works anywhere.', accept: '.zip,.7z,.rar,.tar,.gz,.tgz,.bz2,.xz',
+        fields: [txt('password', 'Password (if it has one)', '', '', 'password')] },
+    { id: 'archive-convert', cat: 'archives', icon: 'archive', title: 'Repack archive', desc: 'Switch between ZIP, TAR and TAR.GZ (RAR and 7z too).', accept: '.zip,.tar,.gz,.tgz,.bz2,.xz,.7z,.rar',
+        fields: [seg('target_format', 'Convert to', [['zip', 'ZIP'], ['gztar', 'TAR.GZ'], ['tar', 'TAR']])] },
 ];
 
 // ---------- Helpers ----------
@@ -335,7 +293,7 @@ function renderRecent() {
 // ---------- Tool cards ----------
 function buildField(field, card) {
     if (field.type === 'hidden') { card.values[field.name] = field.value; return null; }
-    card.values[field.name] = String(field.value);
+    card.values[field.name] = String(field.value ?? '');
 
     if (field.type === 'segmented') {
         const group = el('div', { class: 'segmented', role: 'radiogroup', 'aria-label': field.label });
@@ -382,6 +340,14 @@ function buildField(field, card) {
         card.syncers.push(sync);
         return el('div', { class: 'field' }, el('div', { class: 'field-label' }, field.label, out), input, hint);
     }
+
+    if (field.type === 'text' || field.type === 'password') {
+        const input = el('input', { type: field.type, value: field.value || '', placeholder: field.placeholder || '',
+            'aria-label': field.label, autocomplete: 'off', spellcheck: 'false' });
+        input.addEventListener('input', () => { card.values[field.name] = input.value; });
+        card.syncers.push(() => { if (document.activeElement !== input) input.value = card.values[field.name] ?? ''; });
+        return el('div', { class: 'field' }, el('div', { class: 'field-label' }, field.label), input);
+    }
     return null;
 }
 
@@ -395,8 +361,14 @@ function buildPicker(tool, card) {
     const picker = el('div', { class: 'picker', tabindex: 0, role: 'button', 'aria-label': `Choose files for ${tool.title}` },
         input, glyph, thumb, el('div', { class: 'picker-text' }, main, sub), clear);
 
-    picker.addEventListener('click', e => { if (!clear.contains(e.target) && !card.busy) input.click(); });
-    picker.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !card.busy) { e.preventDefault(); input.click(); } });
+    const choose = async () => {
+        if (card.busy) return;
+        const native = await pickNativeFiles(!tool.single, tool.accept);  // desktop: files used in place
+        if (native === null) input.click();
+        else if (native.length) card.setFiles(native);
+    };
+    picker.addEventListener('click', e => { if (!clear.contains(e.target)) choose(); });
+    picker.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
     input.addEventListener('change', () => input.files.length && card.setFiles([...input.files]));
     clear.addEventListener('click', () => { input.value = ''; card.setFiles([]); });
     picker.addEventListener('dragover', e => { e.preventDefault(); picker.classList.add('drag'); });
@@ -405,7 +377,7 @@ function buildPicker(tool, card) {
         e.preventDefault();
         e.formatrHandled = true;
         picker.classList.remove('drag');
-        if (e.dataTransfer.files.length && !card.busy) card.setFiles([...e.dataTransfer.files]);
+        if (e.dataTransfer.files.length && !card.busy) withRealPaths([...e.dataTransfer.files]).then(card.setFiles);
     });
 
     let thumbUrl = null;
@@ -422,9 +394,15 @@ function buildPicker(tool, card) {
             : `${formatBytes(files.reduce((s, f) => s + f.size, 0))} in total`;
         clear.hidden = n === 0;
         // Thumbnail preview for a single image
-        const showThumb = n === 1 && /^image\/(png|jpe?g|webp|gif|bmp|svg\+xml)$/.test(files[0].type);
-        if (thumbUrl && (!showThumb || thumb.dataset.for !== files[0]?.name)) { URL.revokeObjectURL(thumbUrl); thumbUrl = null; }
-        if (showThumb && !thumbUrl) { thumbUrl = URL.createObjectURL(files[0]); thumb.src = thumbUrl; thumb.dataset.for = files[0].name; }
+        const f0 = files[0];
+        const showThumb = n === 1 && isImageFile(f0);
+        const key = f0 ? (f0.path || f0.name) + f0.size : '';
+        if (thumbUrl && (!showThumb || thumb.dataset.for !== key)) { URL.revokeObjectURL(thumbUrl); thumbUrl = null; thumb.removeAttribute('src'); }
+        if (showThumb && !thumbUrl) {
+            thumb.dataset.for = key;
+            thumbUrl = 'pending';
+            fileThumbUrl(f0).then(u => { if (thumb.dataset.for === key && u) { thumbUrl = u; thumb.src = u; } });
+        }
         thumb.hidden = !showThumb;
         glyph.style.display = showThumb ? 'none' : '';
     });
@@ -433,6 +411,7 @@ function buildPicker(tool, card) {
 
 function buildToolCard(tool, { files = [], preset = {} } = {}) {
     if (tool.custom === 'translator') return buildTranslatorCard(tool);
+    if (tool.custom === 'convert') return buildConvertCard(tool, { files, preset });
 
     const card = { tool, files: [], dims: null, values: {}, syncers: [], busy: false, abort: null };
     card.sync = () => card.syncers.forEach(fn => fn());
@@ -443,7 +422,7 @@ function buildToolCard(tool, { files = [], preset = {} } = {}) {
         status.replaceChildren();
         updateRunState();
         const f = list[0];
-        if (list.length === 1 && f.type.startsWith('image/')) {
+        if (list.length === 1 && !f.path && (f.type || '').startsWith('image/')) {
             const img = new Image();
             img.onload = () => { card.dims = { w: img.naturalWidth, h: img.naturalHeight }; URL.revokeObjectURL(img.src); card.sync(); };
             img.src = URL.createObjectURL(f);
@@ -458,11 +437,12 @@ function buildToolCard(tool, { files = [], preset = {} } = {}) {
     run.addEventListener('click', () => runTool(card, run, cancel, status));
     cancel.addEventListener('click', () => card.abort && card.abort());
 
-    // Word tools: explain up front when neither Word nor LibreOffice is installed
-    const missing = tool.needs === 'word' && !CAPS.word && !CAPS.libreoffice;
+    // Office tools: explain up front when neither Office nor LibreOffice is installed
+    const missing = tool.needs === 'office' && !CAPS.word && !CAPS.libreoffice;
     const updateRunState = () => {
         run.disabled = card.busy || !card.files.length || missing;
-        run.textContent = card.files.length > 1 ? `Convert ${card.files.length} files` : 'Convert';
+        const verb = card.tool.verb || 'Convert';
+        run.textContent = card.files.length > 1 ? `${verb} ${card.files.length} files` : verb;
     };
 
     const node = el('article', { class: 'card tool', 'data-tool': tool.id, 'data-cat': tool.cat },
@@ -474,11 +454,11 @@ function buildToolCard(tool, { files = [], preset = {} } = {}) {
         fields,
         missing
             ? el('div', { class: 'infobar warning' }, icon('error'), el('div', { class: 'infobar-body' },
-                el('div', { class: 'infobar-title' }, 'Microsoft Word or LibreOffice needed'),
+                el('div', { class: 'infobar-title' }, 'Microsoft Office or LibreOffice needed'),
                 el('div', { class: 'infobar-msg' }, 'Install either one, then restart FORMATR to use this tool.')))
             : tool.note ? el('div', { class: 'tool-note' }, tool.note) : null,
         status,
-        el('div', { class: 'tool-actions' }, cancel, run),
+        el('div', { class: 'tool-actions' }, presetControl(card), cancel, run),
     );
 
     Object.entries(preset).forEach(([k, v]) => { card.values[k] = String(v); });
@@ -489,14 +469,16 @@ function buildToolCard(tool, { files = [], preset = {} } = {}) {
     return node;
 }
 
-async function convertOne(card, file, onProgress, signal) {
+async function convertOne(card, files, onProgress, signal) {
     const { tool } = card;
-    const url = typeof tool.endpoint === 'function' ? tool.endpoint(card.values, file) : tool.endpoint;
+    const list = Array.isArray(files) ? files : [files];
     const form = new FormData();
-    form.append('file', file);
+    const paths = list.filter(f => f.path).map(f => f.path);
+    if (paths.length) form.append('paths', JSON.stringify(paths));
+    list.filter(f => !f.path).forEach(f => form.append('file', f));
     for (const [k, v] of Object.entries(card.values)) form.append(k, v);
 
-    const jobId = tool.longRunning ? newJobId() : null;
+    const jobId = (tool.long || tool.longRunning) ? newJobId() : null;
     let poller = null;
     if (jobId) {
         form.append('job_id', jobId);
@@ -510,30 +492,22 @@ async function convertOne(card, file, onProgress, signal) {
     }
 
     try {
-        const res = await api(url, { method: 'POST', body: form, signal });
+        const res = await api(`/api/op/${tool.op || tool.id}`, { method: 'POST', body: form, signal });
+        const body = await res.json().catch(() => ({}));
         if (!res.ok) {
-            let msg = `Request failed (${res.status})`;
-            try {
-                const err = await res.json();
-                if (err.cancelled) throw new DOMException('Cancelled', 'AbortError');
-                msg = err.error || (Array.isArray(err.detail) ? err.detail.map(d => d.msg).join(', ') : err.detail) || msg;
-            } catch (e) { if (e.name === 'AbortError') throw e; }
-            throw new Error(msg);
+            if (body.cancelled) throw new DOMException('Cancelled', 'AbortError');
+            throw new Error(body.error || (Array.isArray(body.detail) ? body.detail.map(d => d.msg).join(', ') : body.detail) || `Request failed (${res.status})`);
         }
-        const name = parseFilename(res.headers.get('content-disposition'));
-        if (!name) {
-            // Endpoints like "Check .env" or "PowerPoint summary" answer with data, not a file
-            return { data: await res.json().catch(() => null) };
-        }
-        const blob = await res.blob();
+        if (!body.outputs || !body.outputs.length) return { data: body.data };
+        const out = body.outputs[0];
         if (!IS_DESKTOP) {
-            const a = el('a', { href: URL.createObjectURL(blob), download: name });
+            const a = el('a', { href: `/api/output/${encodeURIComponent(out.name)}`, download: out.name });
             document.body.append(a);
             a.click();
             a.remove();
         }
-        addRecent(name, tool.title);
-        return { name, size: blob.size, blob };
+        addRecent(out.name, tool.title);
+        return { name: out.name, size: out.size, path: out.path };
     } finally {
         if (poller) clearInterval(poller);
     }
@@ -543,6 +517,10 @@ async function runTool(card, run, cancel, status) {
     const { tool } = card;
     const files = [...card.files];
     if (!files.length) return;
+    if (tool.multi && files.length < 2 && tool.id === 'pdf-merge') {
+        showResult(status, 'error', 'Add at least two files to merge.');
+        return;
+    }
 
     const controller = new AbortController();
     card.abort = () => controller.abort();
@@ -566,18 +544,44 @@ async function runTool(card, run, cancel, status) {
 
     const done = [], failed = [];
     let cancelled = false;
-    for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        label.textContent = files.length > 1 ? `${i + 1} of ${files.length}: ${file.name}` : file.name;
-        // Per-file progress for FFmpeg jobs; otherwise progress through the batch
-        setBar(tool.longRunning ? i / files.length : files.length > 1 ? i / files.length : null);
+    const isLong = tool.long || tool.longRunning;
+
+    if (tool.multi) {
+        // One run with every file (merge, create archive)
+        label.textContent = `${files.length} files`;
+        setBar(null);
         try {
-            const r = await convertOne(card, file, p => setBar((i + p) / files.length), controller.signal);
-            done.push({ file, ...r });
+            const r = await convertOne(card, files, p => setBar(p), controller.signal);
+            done.push({ file: { name: files[0].name, size: files.reduce((t, f) => t + f.size, 0) }, ...r });
         } catch (e) {
-            if (e.name === 'AbortError') { cancelled = true; break; }
-            failed.push({ file, error: friendlyError(e.message) });
+            if (e.name === 'AbortError') cancelled = true;
+            else failed.push({ file: files[0], error: friendlyError(e.message) });
         }
+    } else {
+        // Several files at once (FFmpeg/OCR jobs one at a time: they already use every core)
+        const workers = isLong ? 1 : Math.max(1, Math.min(4, navigator.hardwareConcurrency || 4, files.length));
+        let next = 0, finished = 0;
+        const progress = new Map();
+        const update = () => setBar((finished + [...progress.values()].reduce((a, b) => a + b, 0)) / files.length);
+        setBar(files.length > 1 || isLong ? 0 : null);
+        const worker = async () => {
+            while (next < files.length && !cancelled) {
+                const i = next++;
+                const file = files[i];
+                label.textContent = files.length > 1 ? `${Math.min(finished + 1, files.length)} of ${files.length}: ${file.name}` : file.name;
+                try {
+                    const r = await convertOne(card, file, p => { progress.set(i, p); update(); }, controller.signal);
+                    done.push({ file, ...r });
+                } catch (e) {
+                    if (e.name === 'AbortError') { cancelled = true; return; }
+                    failed.push({ file, error: friendlyError(e.message) });
+                }
+                progress.delete(i);
+                finished++;
+                if (files.length > 1 || isLong) update();
+            }
+        };
+        await Promise.all(Array.from({ length: workers }, worker));
     }
 
     card.busy = false;
@@ -585,8 +589,9 @@ async function runTool(card, run, cancel, status) {
     card.abort = null;
     cancel.hidden = true;
     card.updateRunState();
-    renderOutcome(card, status, { done, failed, cancelled, total: files.length });
-    notifyDesktop(tool, { done, failed, cancelled, total: files.length });
+    renderOutcome(card, status, { done, failed, cancelled, total: tool.multi ? 1 : files.length });
+    notifyDesktop(tool, { done, failed, cancelled, total: tool.multi ? 1 : files.length });
+    if (typeof refreshHistoryIfVisible === 'function') refreshHistoryIfVisible();
 }
 
 function renderOutcome(card, status, { done, failed, cancelled, total }) {
@@ -597,7 +602,7 @@ function renderOutcome(card, status, { done, failed, cancelled, total }) {
 
     if (total === 1 && done.length === 1) {
         const r = done[0];
-        if (r.data !== undefined) {
+        if (!r.name) {
             showResult(status, 'success', 'Done', r.data ? el('pre', { class: 'hint mono', style: 'white-space:pre-wrap;margin:4px 0 0' }, JSON.stringify(r.data, null, 2)) : null);
             return;
         }
@@ -605,7 +610,8 @@ function renderOutcome(card, status, { done, failed, cancelled, total }) {
             tool.compare && PREVIEWABLE.test(r.name)
                 ? el('button', { class: 'btn', onclick: () => openCompare(r.file, r) }, icon('compare'), 'Compare')
                 : null);
-        showResult(status, 'success', `Saved ${r.name}`, `${sizeChange(r.file.size, r.size)} · in your output folder`,
+        const sizes = tool.compare || /compress|strip/.test(tool.id) ? sizeChange(r.file.size, r.size) : formatBytes(r.size);
+        showResult(status, 'success', `Saved ${r.name}`, `${sizes} · in your output folder`,
             previewThumb(r.name), actions.childElementCount ? actions : null);
         toast('success', `${tool.title}: saved ${r.name}`);
         return;
@@ -691,7 +697,7 @@ function buildTranslatorCard(tool) {
 }
 
 // ---------- Pages & navigation ----------
-const PAGES = ['home', 'images', 'documents', 'data', 'developer', 'audio', 'video', 'archives', 'settings'];
+const PAGES = ['home', 'convert', 'images', 'pdf', 'documents', 'data', 'developer', 'audio', 'video', 'archives', 'history', 'settings'];
 
 function showPage(page) {
     if (!PAGES.includes(page)) page = 'home';
@@ -699,6 +705,7 @@ function showPage(page) {
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
     $('#content').scrollTop = 0;
     if (page === 'home') renderRecent();
+    if (page === 'history') renderHistory();
 }
 
 function renderCategoryPages() {
@@ -710,8 +717,8 @@ function renderCategoryPages() {
 // ---------- Home: analyze dropped files ----------
 async function analyzeHomeFiles(files) {
     if (!files.length) return;
+    files = await withRealPaths(files);
     const first = files[0];
-    // Suggestions are for the first file's type; other files of the same type come along as a batch
     const sameType = files.filter(f => ext(f) === ext(first));
     const skipped = files.length - sameType.length;
 
@@ -723,21 +730,22 @@ async function analyzeHomeFiles(files) {
     const grid = $('#home-tools');
     grid.replaceChildren(el('div', { class: 'progress' }));
 
-    let actions = [];
-    try {
-        const res = await postJSON('/api/analyze', { filename: first.name });
-        const data = await res.json();
-        actions = data.actions || [];
-        if (data.category && sameType.length === 1) $('#home-file-meta').textContent = `${formatBytes(first.size)} · ${data.category}`;
-    } catch { /* falls through to "no tools" */ }
+    const info = await detectFormat(first);
+    const fmt = info ? info.format : ext(first);
+    if (info && sameType.length === 1) {
+        const kind = formatKind(fmt);
+        $('#home-file-meta').textContent = `${formatBytes(first.size)} · ${fmt.toUpperCase()}${kind ? ' ' + kind : ''}`
+            + (ext(first) && ext(first) !== fmt && !(ext(first) === 'jpeg' && fmt === 'jpg') ? ` (named .${ext(first)})` : '');
+    }
 
-    const seen = new Set();
     const cards = [];
-    for (const a of actions) {
-        const tool = TOOLS.find(t => t.smart && a.id in t.smart);
-        if (!tool || seen.has(tool.id)) continue;
-        seen.add(tool.id);
-        cards.push(buildToolCard(tool, { files: sameType, preset: tool.smart[a.id] }));
+    if (info && info.groups && info.groups.length) {
+        cards.push(buildToolCard(TOOLS.find(t => t.id === 'convert'), { files: sameType, formats: info }));
+    }
+    for (const tool of TOOLS) {
+        if (tool.custom || !toolAccepts(tool, fmt)) continue;
+        cards.push(buildToolCard(tool, { files: sameType }));
+        if (cards.length >= 9) break;
     }
     grid.replaceChildren(...(cards.length ? cards
         : [Object.assign(emptyState('none', 'No tools for this file type yet', 'Try a different file, or search for a tool with Ctrl+K.'), { style: 'grid-column:1/-1' })]));
@@ -879,7 +887,13 @@ async function checkForUpdates(manual = false) {
         if (!res.ok) throw new Error(res.status);
         const rel = await res.json();
         if (APP_VERSION && newerVersion(rel.tag_name, APP_VERSION)) {
-            const link = () => el('a', { class: 'btn btn-accent', href: rel.html_url, target: '_blank', rel: 'noopener' }, 'Get the update');
+            const link = () => {
+                const notes = el('a', { class: 'btn' + (IS_DESKTOP ? '' : ' btn-accent'), href: rel.html_url, target: '_blank', rel: 'noopener' }, IS_DESKTOP ? 'What’s new' : 'Get the update');
+                if (!IS_DESKTOP) return notes;
+                const now = el('button', { type: 'button', class: 'btn btn-accent' }, 'Update now');
+                now.addEventListener('click', () => installUpdate(now));
+                return el('div', { class: 'result-actions' }, now, notes);
+            };
             box.replaceChildren(el('div', { class: 'infobar success' }, icon('sparkle'), el('div', { class: 'infobar-body' },
                 el('div', { class: 'infobar-title' }, `${rel.name || rel.tag_name} is available`),
                 el('div', { class: 'infobar-msg' }, `You have ${APP_VERSION}.`), link())));
@@ -942,10 +956,12 @@ async function init() {
     await checkHealth();
     try { CAPS = await (await api('/api/capabilities')).json(); } catch { /* keep defaults */ }
     try { SETTINGS = await (await api('/api/settings')).json(); } catch { /* keep defaults */ }
+    await loadPresets();
 
     renderCategoryPages();
     renderPinned();
     renderSettings();
+    initFeatureSettings();
     showPage(location.hash.slice(1) || 'home');
     renderRecent();
     setInterval(checkHealth, 5000);

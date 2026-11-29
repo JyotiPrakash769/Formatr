@@ -367,3 +367,43 @@ html.native-mica .dialog-footer { background: var(--card-solid); }
     .result-thumb, .compare-viewport { forced-color-adjust: none; }
     :focus-visible { outline: 2px solid Highlight; }
 }
+
+/* ---------- 2.3: Convert anything, presets, history ---------- */
+:root, [data-theme="light"] { --cat-pdf: #c50f1f; --cat-convert: #0f6cbd; }
+[data-theme="dark"] { --cat-pdf: #ff8a80; --cat-convert: #62abf5; }
+[data-cat="pdf"], .nav-item[data-page="pdf"] { --cat: var(--cat-pdf); }
+[data-cat="convert"], .nav-item[data-page="convert"] { --cat: var(--cat-convert); }
+
+.tool-grid.single { grid-template-columns: 1fr; }
+.convert-card .targets { display: flex; flex-direction: column; gap: 10px; }
+.target-group { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: start; }
+.target-group-name { font-size: 12px; color: var(--text-2); padding-top: 6px; }
+.target-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+    min-height: 30px;
+    padding: 4px 12px;
+    border-radius: 15px;
+    border: 1px solid var(--control-stroke);
+    border-bottom-color: var(--control-stroke-bottom);
+    background: var(--control);
+    cursor: pointer;
+    font-size: 13px;
+}
+.chip:hover { background: var(--control-hover); }
+.chip.on { background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
+.route-hint { margin-top: -2px; }
+
+.format-table { display: grid; gap: 0; padding: 4px 16px; }
+.format-table > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 10px 0; font-size: 13px; }
+.format-table > div + div { border-top: 1px solid var(--card-stroke-strong); }
+.format-table span { color: var(--text-2); }
+
+.tool-actions .preset-control { margin-right: auto; }
+.select-wrap.small select { min-height: 30px; padding-top: 4px; padding-bottom: 4px; font-size: 13px; max-width: 220px; }
+
+.page-header-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.history-row .tool-icon.small { width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.history-row.failed .tool-icon { color: var(--error); background: var(--error-bg); }
+.history-actions { display: flex; gap: 4px; flex: none; }
+.list-card.inner { margin: 0 0 0 36px; }
+.settings-row-indent input[type="text"] { flex: 1; }

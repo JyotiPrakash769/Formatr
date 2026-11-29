@@ -7,6 +7,7 @@ _DEFAULTS = {
     "output_dir": os.path.join(os.path.expanduser("~"), "Downloads", "FORMATR_Output"),
     "check_updates": True,
     "anthropic_api_key": "",
+    "watches": [],          # [{"id", "folder", "preset"}] watched folders
 }
 _lock = threading.Lock()
 
