@@ -1,12 +1,27 @@
 import os
+import sys
 import subprocess
 import shutil
+
+def _use_bundled_ffmpeg():
+    """Put a bundled backend/bin/ffmpeg.exe first on PATH so every "ffmpeg" call finds it.
+    Covers the packaged app (PyInstaller's _MEIPASS) and running from source."""
+    candidates = []
+    if getattr(sys, "frozen", False):
+        candidates.append(os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)), "backend", "bin"))
+    candidates.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+    for bin_dir in candidates:
+        if os.path.isfile(os.path.join(bin_dir, "ffmpeg.exe")) or os.path.isfile(os.path.join(bin_dir, "ffmpeg")):
+            os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+            return
+
+_use_bundled_ffmpeg()
 
 class AVProcessor:
     @staticmethod
     def check_ffmpeg():
         if not shutil.which("ffmpeg"):
-            raise EnvironmentError("FFmpeg not found in system PATH.")
+            raise EnvironmentError("FFmpeg not found. Run utils/download_ffmpeg.py or install FFmpeg.")
 
     @staticmethod
     def convert_media(file_path: str, target_format: str, output_dir: str = None) -> str:
@@ -24,6 +39,7 @@ class AVProcessor:
             cmd = [
                 "ffmpeg",
                 "-i", file_path,
+                "-y",  # overwrite: without it ffmpeg waits for a y/N answer that never comes
                 output_path
             ]
             

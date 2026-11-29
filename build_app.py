@@ -15,7 +15,8 @@ def build():
         "PyInstaller",
         "--noconfirm",
         "--name=FORMATR",
-        "--windowed", 
+        "--windowed",
+        "--icon=frontend/logo.png",
         "--add-data=frontend;frontend",
         "--add-data=backend/bin;backend/bin", # Bundle FFmpeg
         # Important hidden imports for FastAPI/Uvicorn
@@ -52,13 +53,14 @@ def build():
         "--collect-all=reportlab",
         "--collect-all=openpyxl",
         "--collect-all=py7zr",
+        "--collect-all=pymupdf",
         "run_app.py"
     ]
     
     print(f"Running build command: {' '.join(args)}")
     subprocess.check_call(args)
     
-    print("Build complete. Output in dist/BrutalistConverter")
+    print("Build complete. Output in dist/FORMATR")
 
 if __name__ == "__main__":
     # Ensure pyinstaller is installed

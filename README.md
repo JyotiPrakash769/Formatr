@@ -1,35 +1,36 @@
 # FORMATR
 
-**Neo-Brutalist. Local-First. Universal Converter.**
+**Local-first universal file converter for Windows.**
 
-FORMATR is a powerful, privacy-focused desktop file converter with a bold, tactile UI. No clouds. No tracking. Pure utility.
-
-![FORMATR Screenshot](https://via.placeholder.com/800x400?text=FORMATR+UI+Placeholder)
+FORMATR converts images, documents, spreadsheets, audio, video, archives and developer files entirely on your PC. Nothing is uploaded, nothing is tracked. Version 2.0 has a Windows 11 Fluent design with light and dark themes.
 
 ## 📥 Download
 
-### **[Windows Standalone (.exe)](../../releases)**
-The easiest way to use FORMATR. No installation required.
-1.  Go to the **[Releases](../../releases)** page on the right.
-2.  Download the latest `FORMATR_Windows.zip`.
-3.  Unzip and run `FORMATR.exe`.
+### **[Windows app (.zip)](../../releases/latest)**
+No installation required.
+1.  Open the **[latest release](../../releases/latest)**.
+2.  Download `FORMATR_Windows.zip`.
+3.  Unzip it anywhere and run `FORMATR.exe`.
+
+FFmpeg is included, so audio and video conversion work out of the box.
 
 ---
 
 ## ⚡ Features
-*   **🎨 Images**: Resize (Slider/%), Compress, Convert (PNG, JPG, WEBP, PDF).
-*   **📄 Documents**: 
-    *   **PDF Tools**: Compress PDF (Quality Slider), PDF to Images.
-    *   **Cross-Convert**: Image → PDF/DOCX and DOCX/PDF → Image.
-*   **🎥 Audio/Video**: Convert MP3, WAV, MP4, MKV, etc. (Requires FFmpeg).
-*   **🌑 Dark Mode**: High-contrast Yellow/Black/Red theme.
+*   **🖼️ Images**: Convert (PNG, JPG, WEBP, BMP, TIFF, GIF, ICO; reads HEIC and SVG), compress to a target size, resize, and turn images into PDF or Word.
+*   **📄 Documents**: Compress PDFs, PDF → images, Word → PDF/images, extract images, PowerPoint images/text/summary, Markdown → PDF, HTML → PDF.
+*   **📊 Data**: CSV ↔ Excel ↔ JSON, upgrade XLS to XLSX.
+*   **🧑‍💻 Developer**: JSON/YAML/XML/TOML conversion, `.env` checks and conversion, beautify/minify JS/CSS/HTML, Base64.
+*   **🎵 Audio / 🎬 Video**: Convert formats, extract a video's soundtrack, make GIFs.
+*   **🗜️ Archives**: Repack ZIP/TAR/TAR.GZ, 7z → ZIP.
+*   **✨ Smart Home screen**: Drop any file and FORMATR suggests the tools that fit it.
 *   **🔒 Privacy**: All processing happens **locally** on your machine.
 
 ## 🛠️ Requirements (For Source Run)
 If you are running from source (Python):
 *   **Python 3.10+**
-*   **FFmpeg**: Required for Audio/Video conversion.
-*   **Microsoft Word** (or LibreOffice): Required for DOCX to PDF conversion.
+*   **FFmpeg**: Required for audio/video. Run `python utils/download_ffmpeg.py` to fetch it into `backend/bin`, or install it on your PATH.
+*   **Microsoft Word** (or LibreOffice): Required for Word → PDF/images.
 
 ## 💻 Run from Source
 1.  Clone the repo.
@@ -43,13 +44,11 @@ If you are running from source (Python):
     ```
 
 ## 📦 Build Instructions
-To build your own `.exe`:
-1.  Install PyInstaller: `pip install pyinstaller`
-2.  Run the build command:
-    ```bash
-    python -m PyInstaller --noconfirm --onedir --windowed --name "FORMATR" --icon "frontend/logo.png" --add-data "frontend;frontend" --add-data "backend;backend" --hidden-import "uvicorn" --hidden-import "uvicorn.logging" --hidden-import "uvicorn.loops" --hidden-import "uvicorn.loops.auto" --hidden-import "uvicorn.protocols" --hidden-import "uvicorn.protocols.http" --hidden-import "uvicorn.protocols.http.auto" --hidden-import "uvicorn.lifespan" --hidden-import "uvicorn.lifespan.on" --hidden-import "engineio.async_drivers.threading" run_app.py
-    ```
-3.  Result is in `dist/FORMATR`.
+To build your own `FORMATR.exe` (downloads FFmpeg if needed and installs PyInstaller):
+```bash
+python build_app.py
+```
+The app is created in `dist/FORMATR`.
 
 ## License
-MIT
+MIT. The Windows release bundles [FFmpeg](https://ffmpeg.org) (GPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)), which is distributed under its own license; see `THIRD_PARTY_NOTICES.txt` in the release ZIP.

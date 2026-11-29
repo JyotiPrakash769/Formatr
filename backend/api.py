@@ -36,14 +36,25 @@ async def open_output_folder():
         subprocess.Popen(["xdg-open", path])
     return {"message": "Folder opened"}
 
+class RevealRequest(BaseModel):
+    filename: str
+
+@router.post("/reveal")
+async def reveal_output_file(request: RevealRequest):
+    """Open the output folder with the given output file selected (Windows), else just the folder."""
+    name = os.path.basename(request.filename.replace("\\", "/"))
+    path = os.path.join(OUTPUT_DIR, name)
+    if name and os.path.isfile(path) and platform.system() == "Windows":
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        return {"message": "File shown"}
+    return await open_output_folder()
+
 @router.post("/resize/image")
 async def resize_image(file: UploadFile = File(...), width: int = Form(None), height: int = Form(None), percentage: int = Form(None)):
     try:
         input_path = save_upload(file)
         # Fix filename
-        original_name = file.filename
-        temp_renamed = os.path.join(os.path.dirname(input_path), original_name)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = ImageProcessor.resize_image(temp_renamed, width, height, percentage)
         
@@ -59,8 +70,7 @@ async def resize_image(file: UploadFile = File(...), width: int = Form(None), he
 async def compress_pdf(file: UploadFile = File(...), level: str = Form("medium")):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = PDFProcessor.compress_pdf(temp_renamed, level)
         
@@ -79,7 +89,12 @@ os.makedirs(TEMP_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 def save_upload(file: UploadFile) -> str:
-    path = os.path.join(TEMP_DIR, f"{uuid.uuid4()}_{file.filename}")
+    # Keep the original filename (so outputs are named after it) inside a unique
+    # folder per upload, so same-named uploads don't collide.
+    safe_name = os.path.basename((file.filename or "upload").replace("\\", "/")) or "upload"
+    upload_dir = os.path.join(TEMP_DIR, uuid.uuid4().hex)
+    os.makedirs(upload_dir, exist_ok=True)
+    path = os.path.join(upload_dir, safe_name)
     with open(path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
     return path
@@ -89,9 +104,7 @@ async def convert_image(file: UploadFile = File(...), target_format: str = Form(
     try:
         input_path = save_upload(file)
         # Fix filename to original for output
-        original_name = file.filename
-        temp_renamed = os.path.join(os.path.dirname(input_path), original_name)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = ImageProcessor.convert_image(temp_renamed, target_format, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -102,9 +115,7 @@ async def convert_image(file: UploadFile = File(...), target_format: str = Form(
 async def compress_image(file: UploadFile = File(...), size_kb: int = Form(...)):
     try:
         input_path = save_upload(file)
-        original_name = file.filename
-        temp_renamed = os.path.join(os.path.dirname(input_path), original_name)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = ImageProcessor.compress_image(temp_renamed, size_kb)
         
@@ -123,14 +134,13 @@ async def compress_image(file: UploadFile = File(...), size_kb: int = Form(...))
 async def pdf_to_image(file: UploadFile = File(...), format: str = Form("png")):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_paths = PDFProcessor.convert_pdf_to_images(temp_renamed, format)
         
         # If multiple files, zip them
         if len(output_paths) > 1:
-            zip_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(file.filename)[0]}_images.zip")
+            zip_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(os.path.basename(input_path))[0]}_images.zip")
             ArchiveProcessor.create_zip(output_paths, zip_path)
             return FileResponse(zip_path, filename=os.path.basename(zip_path))
         else:
@@ -145,8 +155,7 @@ async def pdf_to_image(file: UploadFile = File(...), format: str = Form("png")):
 async def convert_media(file: UploadFile = File(...), target_format: str = Form(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = AVProcessor.convert_media(temp_renamed, target_format, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -157,8 +166,7 @@ async def convert_media(file: UploadFile = File(...), target_format: str = Form(
 async def convert_doc(file: UploadFile = File(...), target_format: str = Form("pdf")):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = DocProcessor.convert_document(temp_renamed, target_format, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -169,8 +177,7 @@ async def convert_doc(file: UploadFile = File(...), target_format: str = Form("p
 async def image_to_pdf(file: UploadFile = File(...), percentage: int = Form(100)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         # Resize first if needed using existing method logic (skipping extra API call)
         processed_image = temp_renamed
@@ -179,7 +186,7 @@ async def image_to_pdf(file: UploadFile = File(...), percentage: int = Form(100)
         
         # Use PDFProcessor to convert single image to PDF
         # We can reuse `convert_images_to_pdf` logic for a list of 1
-        output_pdf = os.path.join(OUTPUT_DIR, f"{os.path.splitext(file.filename)[0]}.pdf")
+        output_pdf = os.path.join(OUTPUT_DIR, f"{os.path.splitext(os.path.basename(input_path))[0]}.pdf")
         PDFProcessor.convert_images_to_pdf([processed_image], output_pdf)
         
         return FileResponse(output_pdf, filename=os.path.basename(output_pdf))
@@ -190,8 +197,7 @@ async def image_to_pdf(file: UploadFile = File(...), percentage: int = Form(100)
 async def image_to_docx(file: UploadFile = File(...), percentage: int = Form(100)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         processed_image = temp_renamed
         if percentage < 100:
@@ -207,8 +213,7 @@ async def image_to_docx(file: UploadFile = File(...), percentage: int = Form(100
 async def docx_to_image(file: UploadFile = File(...), format: str = Form("png")):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         # Step 1: DOCX -> PDF
         # Use a temporary dir for intermediate PDF
@@ -219,7 +224,7 @@ async def docx_to_image(file: UploadFile = File(...), format: str = Form("png"))
         
         # Zip or Single
         if len(output_paths) > 1:
-            zip_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(file.filename)[0]}_images.zip")
+            zip_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(os.path.basename(input_path))[0]}_images.zip")
             ArchiveProcessor.create_zip(output_paths, zip_path)
             # Move images to output for reference or keep in temp?
             # Existing logic saves images in `TEMP_DIR` effectively because PDF was in TEMP_DIR. 
@@ -245,8 +250,7 @@ async def analyze_file(request: AnalyzeRequest):
 async def convert_archive(file: UploadFile = File(...), target_format: str = Form(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = ArchiveProcessor.convert_archive(temp_renamed, target_format, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -257,10 +261,9 @@ async def convert_archive(file: UploadFile = File(...), target_format: str = For
 async def extract_images(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
-        ext = os.path.splitext(file.filename)[1].lower()
+        ext = os.path.splitext(os.path.basename(input_path))[1].lower()
         output_paths = []
         
         if ext == '.pdf':
@@ -274,7 +277,7 @@ async def extract_images(file: UploadFile = File(...)):
              return JSONResponse(status_code=404, content={"error": "No images found in document"})
 
         if len(output_paths) > 1:
-            zip_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(file.filename)[0]}_extracted_images.zip")
+            zip_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(os.path.basename(input_path))[0]}_extracted_images.zip")
             ArchiveProcessor.create_zip(output_paths, zip_path)
             return FileResponse(zip_path, filename=os.path.basename(zip_path))
         else:
@@ -286,8 +289,7 @@ async def extract_images(file: UploadFile = File(...)):
 async def extract_audio(file: UploadFile = File(...), format: str = Form("mp3")):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         # FFmpeg handles extraction if we just convert video to audio format
         output_path = AVProcessor.convert_media(temp_renamed, format, OUTPUT_DIR)
@@ -308,8 +310,7 @@ async def dev_convert_config(file: UploadFile = File(...), target_format: str = 
 async def dev_base64(file: UploadFile = File(...), action: str = Form(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         if action == 'encode':
             output_path = DevProcessor.base64_encode(temp_renamed, OUTPUT_DIR)
@@ -324,8 +325,7 @@ async def dev_base64(file: UploadFile = File(...), action: str = Form(...)):
 async def dev_md_to_pdf(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = DevProcessor.md_to_pdf(temp_renamed, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -416,8 +416,7 @@ async def convert_excel_to_csv(file: UploadFile = File(...)):
 async def convert_video_to_gif(file: UploadFile = File(...), fps: int = Form(10), width: int = Form(480)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = AVProcessor.video_to_gif(temp_renamed, OUTPUT_DIR, fps, width)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -482,8 +481,7 @@ async def minify_html(file: UploadFile = File(...)):
 async def html_to_pdf(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         # Read HTML content
         with open(temp_renamed, 'r', encoding='utf-8') as f:
@@ -491,7 +489,7 @@ async def html_to_pdf(file: UploadFile = File(...)):
         
         # Convert to PDF using xhtml2pdf
         from xhtml2pdf import pisa
-        output_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(file.filename)[0]}.pdf")
+        output_path = os.path.join(OUTPUT_DIR, f"{os.path.splitext(os.path.basename(input_path))[0]}.pdf")
         
         with open(output_path, "wb") as pdf_file:
             pisa_status = pisa.CreatePDF(html_content, dest=pdf_file)
@@ -528,8 +526,7 @@ async def convert_xls_to_xlsx(file: UploadFile = File(...)):
 async def extract_pptx_images(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_folder = OfficeProcessor.extract_pptx_images(temp_renamed, OUTPUT_DIR)
         
@@ -544,8 +541,7 @@ async def extract_pptx_images(file: UploadFile = File(...)):
 async def extract_pptx_text(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = OfficeProcessor.extract_pptx_text(temp_renamed, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -556,8 +552,7 @@ async def extract_pptx_text(file: UploadFile = File(...)):
 async def get_pptx_info(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = OfficeProcessor.get_pptx_info(temp_renamed, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -613,8 +608,7 @@ async def validate_env(file: UploadFile = File(...)):
 async def convert_7z_to_zip(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_path = ArchiveProcessor.convert_7z_to_zip(temp_renamed, OUTPUT_DIR)
         return FileResponse(output_path, filename=os.path.basename(output_path))
@@ -625,8 +619,7 @@ async def convert_7z_to_zip(file: UploadFile = File(...)):
 async def extract_7z(file: UploadFile = File(...)):
     try:
         input_path = save_upload(file)
-        temp_renamed = os.path.join(os.path.dirname(input_path), file.filename)
-        os.replace(input_path, temp_renamed)
+        temp_renamed = input_path
         
         output_folder = ArchiveProcessor.extract_7z(temp_renamed, OUTPUT_DIR)
         
