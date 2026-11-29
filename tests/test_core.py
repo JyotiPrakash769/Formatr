@@ -30,8 +30,8 @@ class TestCore(unittest.TestCase):
     def test_image_resize(self):
         output = ImageProcessor.resize_image(self.img_path, width=50)
         from PIL import Image
-        img = Image.open(output)
-        self.assertEqual(img.size, (50, 50))
+        with Image.open(output) as img:
+            self.assertEqual(img.size, (50, 50))
 
     def test_archive(self):
         zip_path = os.path.join(self.test_dir, "archive.zip")
